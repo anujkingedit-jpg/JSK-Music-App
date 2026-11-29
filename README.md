@@ -16,18 +16,28 @@ subscriptions, no paywalls: every feature is available to everyone.
 | --- | --- |
 | **Playback** | Play/pause, next/previous, seek, shuffle, repeat (off → all → one), sleep timer, up-next queue |
 | **Background** | Media3 `MediaSessionService` → notification, lock-screen controls, Bluetooth/headset buttons, Android Auto, audio focus, becoming-noisy handling |
+| **Instant home** | The home feed is cached in memory and on disk, so returning from a song or album paints immediately instead of refetching; pull down to refresh |
 | **Discovery** | Trending shelf, curated mood shelves (Bollywood, Lo-Fi, Punjabi, Indie, 90s, Tamil…), popular albums, artists for you, playlists, "jump back in" recents |
 | **Search** | Debounced global search across songs, artists, albums and playlists, with browse chips |
 | **Artist pages** | Photo, follower count, verified badge, bio, popular tracks, discography |
 | **Album pages** | Full track list, total runtime, play + shuffle |
 | **Library (on-device)** | Liked songs, recently played, user-created playlists (create / add / remove) — stored in a local JSON file, no server |
-| **Offline** | Songs are cached to disk as you play them; explicit "Download for offline" in every ⋮ menu; cache size limit + one-tap clear; Offline tab in Library |
+| **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
 | **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
 | **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
 | **Speed & sharing** | 0.5x–2x playback speed, share a real song link (not just text) |
+| **Track info sheet** | Long-press any song for artwork, credits, language, year, duration, offline state and every action in one place |
 | **Player screen** | Full-screen artwork, scrubbing, share, queue sheet, sleep timer |
-| **Design** | Dark neon theme, animated playing bars, press-spring buttons, gradient heroes, mini-player docked above the bottom bar, edge-to-edge |
+| **Design** | Dark neon theme, animated playing bars on the active track and mini-player, press-spring buttons and artwork, gradient heroes, cross-fading screen transitions, mini-player docked above the bottom bar, edge-to-edge |
 | **Settings** | Streaming quality (96/160/320 kbps), autoplay, equalizer, cache limits, honest "there is no premium tier" about section |
+
+## Text quality
+
+The upstream catalogue stores some titles HTML-escaped — occasionally twice, e.g.
+`Shararat (From &amp;quot;Dhurandhar&amp;quot;)`. Every title, artist, album name and bio is passed
+through `TextSanitizer`, which repeatedly decodes named and numeric entities, normalises
+`(From "…")` to typographic quotes and collapses whitespace. `TextSanitizerTest` covers the real
+cases, so a regression fails CI before it reaches a device.
 
 ## Screens
 
