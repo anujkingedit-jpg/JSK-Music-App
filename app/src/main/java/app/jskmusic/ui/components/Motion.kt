@@ -97,19 +97,25 @@ fun PlayingBars(
     height: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     val transition = rememberInfiniteTransition(label = "playingBars")
+    // The duration must never be zero: Compose divides by the spec duration to
+    // compute the animation's progress, so `tween(0)` throws
+    // ArithmeticException: divide by zero on the very next frame. The original
+    // code used 0 while paused, which is exactly when a paused track is shown.
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isPlaying) 900 else 0, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = barCycleMs(isPlaying), easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "phase"
     )
 
     Canvas(modifier = modifier.size(width = (barCount * 4).dp, height = height)) {
-        val barWidth = size.width / (barCount * 2f - 1f)
-        for (index in 0 until barCount) {
+        // Guard the divisor: barCount comes from callers and 0 would throw.
+        val safeBars = barCount.coerceAtLeast(1)
+        val barWidth = size.width / (safeBars * 2f - 1f)
+        for (index in 0 until safeBars) {
             // Deterministic per-bar wobble so it reads like a real meter.
             val offset = index * 0.27f
             val wave = kotlin.math.sin((phase * 2 * Math.PI + offset * 2 * Math.PI).toDouble())
@@ -124,6 +130,14 @@ fun PlayingBars(
         }
     }
 }
+
+/**
+ * Cycle length for the playing-bars animation. Always strictly positive —
+ * a zero duration makes Compose divide by zero while computing progress, which
+ * is what crashed the app whenever a paused track was on screen.
+ */
+internal fun barCycleMs(isPlaying: Boolean): Int = if (isPlaying) 900 else 4_000
+
 
 /** Row of static mini bars used while a track is paused/loading. */
 @Composable

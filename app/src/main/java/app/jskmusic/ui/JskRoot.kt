@@ -84,7 +84,13 @@ import app.jskmusic.ui.screens.NowPlayingScreen
 @Composable
 fun JskRoot(container: AppContainer) {
     CompositionLocalProvider(LocalAppContainer provides container) {
-        val navController = rememberNavController()
+        JskRootContent(container)
+    }
+}
+
+@Composable
+private fun JskRootContent(container: AppContainer) {
+    val navController = rememberNavController()
         val player = container.player
         val playerState by player.state.collectAsStateWithLifecycle()
         // Surface a crash from the previous run, once, with the real stack trace.
@@ -382,4 +388,3 @@ private fun MiniPlayer(
             }
         }
     }
-}
