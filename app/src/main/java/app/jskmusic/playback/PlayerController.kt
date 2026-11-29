@@ -83,7 +83,7 @@ class PlayerController(
             }
             _state.value = _state.value.copy(
                 isLoading = false,
-                error = "This song could not be played. Trial another track."
+                error = "This song could not be played. Trying the next one."
             )
             // Silently skip to a song that might work, but never loop forever.
             runCatching {

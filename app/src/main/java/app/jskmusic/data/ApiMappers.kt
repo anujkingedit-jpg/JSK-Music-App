@@ -15,7 +15,7 @@ internal fun List<ImageDto>.bestImage(): String? =
  * Picks the requested quality, falling back to the next best available bitrate
  * so a missing variant never leaves a track unplayable.
  */
-internal fun List<DownloadUrlDto>.bestStream(preferred: String = "320kbps"): String? {
+fun List<DownloadUrlDto>.bestStream(preferred: String = "320kbps"): String? {
     val all = listOf("320kbps", "160kbps", "96kbps", "48kbps", "12kbps")
     val start = all.indexOf(preferred).let { if (it < 0) 0 else it }
     for (q in all.drop(start) + all.take(start)) {
