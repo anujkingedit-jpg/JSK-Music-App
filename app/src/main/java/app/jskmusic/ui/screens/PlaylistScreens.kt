@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,7 +77,7 @@ fun RemotePlaylistScreen(
         if (current == null) {
             item {
                 EmptyState(
-                    icon = Icons.Rounded.QueueMusic,
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     title = "Playlist unavailable",
                     message = error ?: "This playlist could not be found."
                 )
@@ -183,7 +183,7 @@ fun UserPlaylistScreen(
         if (tracks.isEmpty()) {
             item {
                 EmptyState(
-                    icon = Icons.Rounded.QueueMusic,
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     title = "Nothing here yet",
                     message = "Long-press a song's ⋮ menu and choose \"Add to playlist\"."
                 )

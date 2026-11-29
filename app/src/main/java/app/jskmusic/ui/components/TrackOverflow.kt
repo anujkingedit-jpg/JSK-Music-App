@@ -21,8 +21,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -125,11 +125,11 @@ fun TrackOverflow(
                 val nowLiked = library.toggleLike(track)
                 onToast(if (nowLiked) "Added to favourites" else "Removed from favourites")
             }
-            MenuEntry(Icons.Rounded.PlaylistAdd, "Add to playlist") {
+            MenuEntry(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") {
                 expanded = false
                 showPlaylistPicker = true
             }
-            MenuEntry(Icons.Rounded.QueueMusic, "Add to queue") {
+            MenuEntry(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") {
                 expanded = false
                 player.addToQueue(track)
                 onToast("Added to queue")
@@ -238,7 +238,7 @@ fun PlaylistPickerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Rounded.PlaylistAdd,
+                                Icons.AutoMirrored.Rounded.PlaylistAdd,
                                 contentDescription = null,
                                 tint = JskColors.TextSecondary,
                                 modifier = Modifier.size(18.dp)

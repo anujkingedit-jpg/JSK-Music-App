@@ -25,7 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -185,7 +185,7 @@ fun LibraryScreen(onOpenUserPlaylist: (String) -> Unit) {
                 if (playlists.isEmpty()) {
                     item {
                         EmptyState(
-                            icon = Icons.Rounded.PlaylistPlay,
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                             title = "No playlists yet",
                             message = "Create one with the + button, then add songs from any ⋮ menu."
                         )

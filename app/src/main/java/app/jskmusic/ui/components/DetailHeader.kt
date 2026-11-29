@@ -17,8 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -164,7 +164,7 @@ fun DetailHeader(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Rounded.PlaylistAdd,
+                        Icons.AutoMirrored.Rounded.PlaylistAdd,
                         "Save to playlist",
                         tint = JskColors.TextPrimary,
                         modifier = Modifier.size(22.dp)
