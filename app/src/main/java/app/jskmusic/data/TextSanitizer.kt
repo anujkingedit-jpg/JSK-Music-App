@@ -23,8 +23,12 @@ object TextSanitizer {
         "&nbsp;" to " "
     )
 
-    /** Straight quotes around a film name read better than `"Dhurandhar"` inside one. */
-    private val fromPattern = Regex("""\(\s*[Ff]rom\s+["“']([^"”']+)["”']\s*\)""")
+    /**
+     * `(From "Dhurandhar")` -> `(From “Dhurandhar”)`.
+     * The prefix is captured so it survives the rewrite — dropping it was a bug
+     * the unit tests caught.
+     */
+    private val fromPattern = Regex("""\(\s*([Ff]rom)\s+["“']([^"”']+)["”']\s*\)""")
 
     fun clean(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
@@ -35,7 +39,7 @@ object TextSanitizer {
             text = decoded
         }
         text = fromPattern.replace(text) { match ->
-            "(\u201c${match.groupValues[1]}\u201d)"
+            "(${match.groupValues[1]} \u201c${match.groupValues[2]}\u201d)"
         }
         return text.replace(Regex("\\s+"), " ").trim()
     }
