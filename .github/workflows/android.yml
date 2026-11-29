@@ -39,6 +39,29 @@ jobs:
             exit "$status"
           fi
 
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain 2>&1 | tee build-tests.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            { grep -E "FAILED|^e: |tests completed" build-tests.log || true; } | head -30 | \
+              while IFS= read -r line; do
+                echo "::error title=UnitTests::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+              done
+            exit "$status"
+          fi
+          grep -E "tests completed|BUILD SUCCESSFUL" build-tests.log || true
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/**
+          if-no-files-found: ignore
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
