@@ -164,9 +164,9 @@ fun HomeScreen(
                             return Offset.Zero
                         }
 
-                        override suspend fun onPreFling(available: Velocity): Velocity {
+                        override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                             pullOffset = 0f
-                            return Velocity.Zero
+                            return androidx.compose.ui.unit.Velocity.Zero
                         }
                     }
                 }
