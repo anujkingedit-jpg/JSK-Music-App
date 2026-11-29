@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -34,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,9 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jskmusic.data.LibraryStore
+import app.jskmusic.ui.LocalAppContainer
 import app.jskmusic.data.Track
 import app.jskmusic.playback.PlayerController
 import app.jskmusic.ui.theme.JskColors
+import kotlinx.coroutines.launch
 
 /** Favourite heart with optimistic local state. */
 @Composable
@@ -90,7 +95,10 @@ fun TrackOverflow(
     onRemove: (() -> Unit)? = null,
     onToast: (String) -> Unit = {}
 ) {
+    val scope = rememberCoroutineScope()
+    val cache = LocalAppContainer.current.cache
     var expanded by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showNewPlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }

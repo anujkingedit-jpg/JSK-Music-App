@@ -10,9 +10,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.jskmusic.data.AudioDownloader
 import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
+import app.jskmusic.data.SettingsStore
 import app.jskmusic.data.Track
+import app.jskmusic.data.TrackCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,7 +35,10 @@ import kotlinx.coroutines.withContext
 class PlayerController(
     private val context: Context,
     private val api: MusicApi,
-    private val library: LibraryStore
+    private val library: LibraryStore,
+    private val settings: SettingsStore,
+    private val cache: TrackCache,
+    private val downloader: AudioDownloader
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -50,9 +56,23 @@ class PlayerController(
 
     private var resolveJob: Job? = null
     private var sleepJob: Job? = null
+    private var radioJob: Job? = null
+
+    /** Every song id heard this session — radio never repeats these. */
+    private val heardIds = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = syncState(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            syncState(player)
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                player.currentMediaItem?.mediaId?.let { id ->
+                    heardIds.add(id)
+                    val seed = tracksById[id]
+                    val session = controller
+                    if (seed != null && session != null) maybeQueueRadio(session, seed)
+                }
+            }
+        }
     }
 
     fun start() {
@@ -84,6 +104,9 @@ class PlayerController(
         if (tracks.isEmpty()) return
         queuedTracks = tracks
         currentIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        heardIds.clear()
+        heardIds.addAll(tracks.map { it.id })
+        radioJob?.cancel()
 
         val c = controller
         if (c == null) {
@@ -221,6 +244,52 @@ class PlayerController(
     }
 
     /**
+     * Autoplay radio: when the queue has three or fewer tracks left, pull
+     * suggestions for the current song and append them. Turn it off in Settings
+     * for strict album listening.
+     */
+    private fun maybeQueueRadio(c: MediaController, seed: Track) {
+        if (!settings.current.autoplayRadio) return
+        if (radioJob?.isActive == true) return
+        val remaining = c.mediaItemCount - c.currentMediaItemIndex
+        if (remaining > 3) return
+
+        radioJob = scope.launch {
+            val suggestion = withContext(Dispatchers.IO) {
+                api.radio(seed.id, heardIds)
+            }
+            if (suggestion.isEmpty()) return@launch
+
+            val urls = withContext(Dispatchers.IO) { api.resolveStreams(suggestion) }
+            suggestion.forEach { track ->
+                val url = urls[track.id] ?: return@forEach
+                tracksById[track.id] = track
+                queuedTracks = queuedTracks + track
+                runCatching { c.addMediaItem(buildMediaItem(track, url)) }
+                downloader.prefetch(track, url)
+            }
+            _state.value = _state.value.copy(queue = queuedTracks, radioActive = true)
+            // One shot per track change; onEvents will call us again if needed.
+        }
+    }
+
+    /** Number of songs available offline, for the Library/Downloads screen. */
+    fun cachedCount(): Int = cache.cachedIds.value.size
+
+    fun cachedBytes(): Long = cache.totalBytes()
+
+    /** Explicit download (used by the ⋮ menu); returns true when the file landed. */
+    suspend fun download(track: Track): Boolean {
+        val url = cache.localUri(track.id)
+            ?: api.resolveStream(track)
+            ?: return false
+        if (url.startsWith("file:")) return true
+        val file = downloader.downloadNow(track, url)
+        cache.refresh()
+        return file != null
+    }
+
+    /**
      * Resolves the whole queue in batched requests (one call per 20 songs), then
      * loads it into the player and seeks to [index]. Resolving up front means
      * next/previous always have a real URL, so skipping never hits a 404.
@@ -249,7 +318,12 @@ class PlayerController(
                 return@launch
             }
 
-            playable.forEach { (track, _) -> tracksById[track.id] = track }
+            playable.forEach { (track, url) ->
+                tracksById[track.id] = track
+                heardIds.add(track.id)
+                // Cache in the background so the next play works offline.
+                if (!url.startsWith("file:")) downloader.prefetch(track, url)
+            }
             val playIndex = playable.indexOfFirst { it.first.id == snapshot[safeIndex].id }
                 .coerceAtLeast(0)
 
@@ -262,6 +336,7 @@ class PlayerController(
                 playable[playIndex].first.let { library.addRecent(it) }
                 currentIndex = playIndex
                 syncState(c)
+                maybeQueueRadio(c, playable[playIndex].first)
             }.onFailure {
                 Log.w(TAG, "Queue preparation failed", it)
                 _state.value = _state.value.copy(isLoading = false, error = "Playback error")
@@ -326,5 +401,6 @@ data class PlayerUiState(
     val shuffle: Boolean = false,
     val repeat: Int = 0,
     val sleepTimerEndsAt: Long = 0L,
-    val error: String? = null
+    val error: String? = null,
+    val radioActive: Boolean = false
 )

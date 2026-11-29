@@ -11,10 +11,14 @@ internal fun List<ImageDto>.bestImage(): String? =
     this.lastOrNull { !it.url.isNullOrBlank() }?.url
         ?: this.firstOrNull { !it.url.isNullOrBlank() }?.url
 
-internal fun List<DownloadUrlDto>.bestStream(): String? {
-    // Prefer the highest bitrate the API offers.
-    val order = listOf("320kbps", "160kbps", "96kbps", "48kbps", "12kbps")
-    for (q in order) {
+/**
+ * Picks the requested quality, falling back to the next best available bitrate
+ * so a missing variant never leaves a track unplayable.
+ */
+internal fun List<DownloadUrlDto>.bestStream(preferred: String = "320kbps"): String? {
+    val all = listOf("320kbps", "160kbps", "96kbps", "48kbps", "12kbps")
+    val start = all.indexOf(preferred).let { if (it < 0) 0 else it }
+    for (q in all.drop(start) + all.take(start)) {
         this.firstOrNull { it.quality == q && !it.url.isNullOrBlank() }?.let { return it.url }
     }
     return this.lastOrNull { !it.url.isNullOrBlank() }?.url

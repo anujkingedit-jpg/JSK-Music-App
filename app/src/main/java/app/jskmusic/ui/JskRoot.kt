@@ -71,6 +71,7 @@ import app.jskmusic.ui.screens.HomeScreen
 import app.jskmusic.ui.screens.LibraryScreen
 import app.jskmusic.ui.screens.RemotePlaylistScreen
 import app.jskmusic.ui.screens.SearchScreen
+import app.jskmusic.ui.screens.SettingsScreen
 import app.jskmusic.ui.screens.UserPlaylistScreen
 import app.jskmusic.ui.screens.NowPlayingScreen
 
@@ -118,7 +119,8 @@ fun JskRoot(container: AppContainer) {
                             onOpenArtist = { navController.navigate(Routes.artist(it)) },
                             onOpenPlaylist = { navController.navigate(Routes.remotePlaylist(it)) },
                             onOpenSearch = { navController.navigate(Routes.search()) },
-                            onOpenPlayer = { navController.navigate(Routes.PLAYER) }
+                            onOpenPlayer = { navController.navigate(Routes.PLAYER) },
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                         )
                     }
                     composable(
@@ -173,6 +175,9 @@ fun JskRoot(container: AppContainer) {
                     // popping this destination instead of closing the app.
                     composable(Routes.PLAYER) {
                         NowPlayingScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(onBack = { navController.popBackStack() })
                     }
                 }
             }

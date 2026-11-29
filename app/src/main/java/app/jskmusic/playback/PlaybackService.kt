@@ -1,6 +1,7 @@
 package app.jskmusic.playback
 
 import android.content.Intent
+import app.jskmusic.JskApp
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -15,6 +16,11 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+
+    /** Android equalizer / bass boost / virtualizer attached to the audio session. */
+    private val equalizerController: EqualizerController by lazy {
+        (application as JskApp).container.equalizer
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -31,6 +37,14 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         player.repeatMode = Player.REPEAT_MODE_OFF
+
+        // Attach DSP once the audio session exists, then keep it in sync with
+        // whatever the user changes in Settings.
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                equalizerController.attach(player.audioSessionId)
+            }
+        })
 
         mediaSession = MediaSession.Builder(this, player).build()
     }
@@ -51,6 +65,7 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        equalizerController.release()
         super.onDestroy()
     }
 }

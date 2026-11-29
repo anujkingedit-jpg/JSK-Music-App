@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jskmusic.data.Track
 import app.jskmusic.ui.theme.JskColors
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 
 /** Square artwork with a tasteful placeholder when the URL is missing. */
 @Composable
@@ -58,8 +60,8 @@ fun CoverArt(
             .background(JskColors.SurfaceHigh),
         contentAlignment = Alignment.Center
     ) {
+        val iconSize = size?.let { it * 0.4f } ?: 48.dp
         if (url.isNullOrBlank()) {
-            val iconSize = size?.let { it * 0.4f } ?: 48.dp
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
@@ -67,14 +69,34 @@ fun CoverArt(
                 modifier = Modifier.size(iconSize)
             )
         } else {
+            val context = LocalContext.current
             AsyncImage(
-                model = url,
+                model = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(coil.size.Size.ORIGINAL)
+                    .crossfade(220)
+                    .build(),
+                imageLoader = AppImageLoader.get(context),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                // If the CDN still refuses the file, show the note instead of
+                // an empty black square.
+                error = PlaceholderIcon(iconSize),
+                fallback = PlaceholderIcon(iconSize)
             )
         }
     }
+}
+
+@Composable
+private fun PlaceholderIcon(size: Dp) {
+    Icon(
+        imageVector = Icons.Rounded.MusicNote,
+        contentDescription = null,
+        tint = JskColors.TextSecondary,
+        modifier = Modifier.size(size)
+    )
 }
 
 @Composable

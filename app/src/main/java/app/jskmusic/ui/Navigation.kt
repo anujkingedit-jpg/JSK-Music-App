@@ -15,6 +15,7 @@ object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
     const val PLAYER = "player"
+    const val SETTINGS = "settings"
 
     const val SEARCH = "search?q={q}"
 

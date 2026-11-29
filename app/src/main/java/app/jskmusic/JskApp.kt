@@ -2,17 +2,35 @@ package app.jskmusic
 
 import android.app.Application
 import android.content.Context
+import app.jskmusic.data.AudioDownloader
 import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
+import app.jskmusic.data.SearchHistory
+import app.jskmusic.data.SettingsStore
+import app.jskmusic.data.TrackCache
+import app.jskmusic.playback.EqualizerController
 import app.jskmusic.playback.PlayerController
 
 /** Manual dependency holder — no DI framework needed for an app this size. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val api: MusicApi by lazy { MusicApi(appContext.cacheDir) }
+    val settings: SettingsStore by lazy { SettingsStore(appContext) }
+    val cache: TrackCache by lazy { TrackCache(appContext, settings) }
+    val downloader: AudioDownloader by lazy { AudioDownloader(cache, settings) }
+    val api: MusicApi by lazy { MusicApi(appContext.cacheDir, settings, cache) }
     val library: LibraryStore by lazy { LibraryStore(appContext) }
-    val player: PlayerController by lazy { PlayerController(appContext, api, library) }
+    val history: SearchHistory by lazy { SearchHistory(appContext) }
+    val equalizer: EqualizerController by lazy { EqualizerController(settings) }
+    val player: PlayerController by lazy {
+        PlayerController(appContext, api, library, settings, cache, downloader)
+    }
+
+    init {
+        // Trim any cache that grew beyond the configured limit while the app
+        // was in the background.
+        cache.trimToLimit()
+    }
 }
 
 class JskApp : Application() {

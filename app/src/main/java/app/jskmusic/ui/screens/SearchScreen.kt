@@ -1,5 +1,11 @@
 package app.jskmusic.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +26,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +65,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.jskmusic.data.SearchResults
 import app.jskmusic.ui.LocalAppContainer
 import app.jskmusic.ui.components.Chip
-import app.jskmusic.ui.components.CoverArt
 import app.jskmusic.ui.components.EmptyState
 import app.jskmusic.ui.components.MediaCard
+import app.jskmusic.ui.components.Pill
+import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.components.SectionHeader
 import app.jskmusic.ui.components.TrackRow
+import app.jskmusic.ui.components.pressScale
 import app.jskmusic.ui.theme.JskColors
 import kotlinx.coroutines.delay
 
 private val browseMoods = listOf(
-    "Romantic", "Workout", "Chill", "Party", "Sad", "Lo-Fi",
-    "Punjabi", "Tamil", "English", "Devotional", "Retro", "Indie"
+    "Trending", "Romantic", "Workout", "Chill", "Party", "Sad", "Lo-Fi",
+    "Punjabi", "Tamil", "English", "Devotional", "Retro", "Indie", "Bhojpuri"
 )
+
+private val languageFilters = listOf("All", "Hindi", "Punjabi", "Tamil", "Telugu", "English", "Bengali")
 
 @Composable
 fun SearchScreen(
@@ -75,26 +92,31 @@ fun SearchScreen(
 ) {
     val container = LocalAppContainer.current
     val player = container.player
+    val library = container.library
     val playerState by player.state.collectAsStateWithLifecycle()
 
-    var query by remember { mutableStateOf(initialQuery.orEmpty()) }
+    var query by rememberSaveable { mutableStateOf(initialQuery.orEmpty()) }
     var results by remember { mutableStateOf(SearchResults()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var language by rememberSaveable { mutableStateOf("All") }
+    var showHistory by remember { mutableStateOf(query.isBlank()) }
+    var recentSearches by remember {
+        mutableStateOf(container.history.recent())
+    }
 
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
-        if (initialQuery.isNullOrBlank()) {
-            runCatching { focusRequester.requestFocus() }
-        }
+        if (initialQuery.isNullOrBlank()) runCatching { focusRequester.requestFocus() }
     }
 
     // Debounced search: one request per pause in typing.
     LaunchedEffect(query) {
         val q = query.trim()
         error = null
+        showHistory = q.isEmpty()
         if (q.length < 2) {
             results = SearchResults()
             loading = false
@@ -103,170 +125,322 @@ fun SearchScreen(
         loading = true
         delay(350)
         runCatching { container.api.searchAll(q) }
-            .onSuccess { results = it }
+            .onSuccess { fetched ->
+                results = fetched
+                container.history.add(q)
+            }
             .onFailure { error = it.message ?: "Something went wrong" }
         loading = false
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(JskColors.Background),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            SearchField(
-                query = query,
-                onQueryChange = {
-                    query = it
-                },
-                onBack = onBack,
-                focusRequester = focusRequester,
-                onSubmit = { keyboard?.hide() }
-            )
-        }
+    val filteredTracks = remember(results, language) {
+        if (language == "All") results.tracks
+        else results.tracks.filter { it.language?.equals(language, ignoreCase = true) == true }
+    }
+    // The API repeats albums across a result set; keep the first of each.
+    val distinctAlbums = remember(results) { results.albums.distinctBy { it.id } }
+    val distinctArtists = remember(results) { results.artists.distinctBy { it.id } }
 
-        if (query.trim().length < 2) {
+    Box(Modifier.fillMaxSize().background(JskColors.Background)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = if (playerState.current != null) 96.dp else 24.dp)
+        ) {
             item {
-                Column(Modifier.padding(top = 8.dp)) {
-                    SectionHeader(
-                        "Browse all",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onBack = onBack,
+                    focusRequester = focusRequester,
+                    onSubmit = { keyboard?.hide() }
+                )
+            }
+
+            // Thin progress line while a query is in flight — no layout jump.
+            item {
+                AnimatedVisibility(visible = loading && results.isEmpty, enter = fadeIn(), exit = fadeOut()) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = JskColors.Accent,
+                        trackColor = JskColors.SurfaceHigh
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(browseMoods) { mood ->
-                            Chip(mood) { query = mood }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    CurrentLangHint()
                 }
             }
-            return@LazyColumn
+
+            if (showHistory) {
+                if (recentSearches.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = JskColors.TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Recent searches",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = JskColors.TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "Clear",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = JskColors.TextSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        container.history.clear()
+                                        recentSearches = emptyList()
+                                    }
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
+                    items(recentSearches) { term ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { query = term }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = JskColors.TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                term,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = JskColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        SectionHeader(
+                            "Browse all",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(browseMoods) { mood ->
+                                Chip(mood) { query = mood }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        CatalogueHint()
+                    }
+                }
+                return@LazyColumn
+            }
+
+            when {
+                error != null -> item {
+                    EmptyState(
+                        icon = Icons.Rounded.SearchOff,
+                        title = "Search failed",
+                        message = error ?: "Try again in a moment."
+                    )
+                }
+
+                !loading && results.isEmpty -> item {
+                    EmptyState(
+                        icon = Icons.Rounded.SearchOff,
+                        title = "Nothing found",
+                        message = "No results for \"${query.trim()}\". Try another spelling."
+                    )
+                }
+
+                else -> {
+                    // Filter row with result counts.
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(end = 4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = JskColors.TextSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            items(languageFilters) { filter ->
+                                Chip(label = filter, selected = language == filter) {
+                                    language = filter
+                                }
+                            }
+                        }
+                    }
+
+                    if (filteredTracks.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Songs",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = JskColors.TextPrimary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "${filteredTracks.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = JskColors.TextSecondary
+                                )
+                            }
+                        }
+                        items(filteredTracks) { track ->
+                            val isCurrent = playerState.current?.id == track.id
+                            TrackRow(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = playerState.isPlaying,
+                                onClick = {
+                                    keyboard?.hide()
+                                    player.playTracks(filteredTracks, filteredTracks.indexOf(track))
+                                },
+                                trailing = {
+                                    if (isCurrent) {
+                                        PlayingBars(isPlaying = playerState.isPlaying)
+                                    } else {
+                                        Text(
+                                            text = track.durationSec.let { s ->
+                                                if (s > 0) "%d:%02d".format(s / 60, s % 60) else ""
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = JskColors.TextSecondary
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (distinctArtists.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                "Artists",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(distinctArtists) { artist ->
+                                    MediaCard(
+                                        title = artist.title,
+                                        subtitle = "Artist",
+                                        imageUrl = artist.imageUrl,
+                                        circular = true,
+                                        onClick = { onOpenArtist(artist.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (distinctAlbums.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                "Albums",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(distinctAlbums) { album ->
+                                    MediaCard(
+                                        title = album.title,
+                                        subtitle = album.subtitle,
+                                        imageUrl = album.imageUrl,
+                                        onClick = { onOpenAlbum(album.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (results.playlists.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                "Playlists",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(results.playlists.distinctBy { it.id }) { playlist ->
+                                    MediaCard(
+                                        title = playlist.title,
+                                        subtitle = playlist.subtitle,
+                                        imageUrl = playlist.imageUrl,
+                                        onClick = { onOpenPlaylist(playlist.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        when {
-            loading && results.isEmpty -> item {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = JskColors.Accent, strokeWidth = 2.dp)
-                }
-            }
-
-            error != null -> item {
-                EmptyState(
-                    title = "Search failed",
-                    message = error ?: "Try again in a moment."
+        // Inline player: you can start songs and keep browsing results.
+        val current = playerState.current
+        AnimatedVisibility(
+            visible = current != null,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            if (current != null) {
+                SearchMiniPlayer(
+                    title = current.title,
+                    subtitle = current.artists.ifBlank { "Unknown artist" },
+                    imageUrl = current.imageUrl,
+                    isPlaying = playerState.isPlaying,
+                    isLoading = playerState.isLoading,
+                    progress = if (playerState.durationMs > 0)
+                        playerState.positionMs.toFloat() / playerState.durationMs else 0f,
+                    onToggle = { player.togglePlayPause() },
+                    onNext = { player.next() }
                 )
-            }
-
-            results.isEmpty -> item {
-                EmptyState(
-                    title = "Nothing found",
-                    message = "No results for \"${query.trim()}\". Try another spelling."
-                )
-            }
-
-            else -> {
-                if (results.artists.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            "Artists",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(results.artists) { artist ->
-                                MediaCard(
-                                    title = artist.title,
-                                    subtitle = "Artist",
-                                    imageUrl = artist.imageUrl,
-                                    circular = true,
-                                    onClick = { onOpenArtist(artist.id) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (results.tracks.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            "Songs",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                    items(results.tracks) { track ->
-                        TrackRow(
-                            track = track,
-                            isCurrent = playerState.current?.id == track.id,
-                            isPlaying = playerState.isPlaying,
-                            onClick = {
-                                keyboard?.hide()
-                                player.playTracks(results.tracks, results.tracks.indexOf(track))
-                            }
-                        )
-                    }
-                }
-
-                if (results.albums.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            "Albums",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(results.albums) { album ->
-                                MediaCard(
-                                    title = album.title,
-                                    subtitle = album.subtitle,
-                                    imageUrl = album.imageUrl,
-                                    onClick = { onOpenAlbum(album.id) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (results.playlists.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            "Playlists",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(results.playlists) { playlist ->
-                                MediaCard(
-                                    title = playlist.title,
-                                    subtitle = playlist.subtitle,
-                                    imageUrl = playlist.imageUrl,
-                                    onClick = { onOpenPlaylist(playlist.id) }
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -291,7 +465,7 @@ private fun SearchField(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(50))
-                .clickable(onClick = onBack),
+                .pressScale { onBack() },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = JskColors.TextPrimary)
@@ -300,7 +474,7 @@ private fun SearchField(
             modifier = Modifier
                 .weight(1f)
                 .height(46.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(JskColors.SurfaceHigh)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -324,17 +498,10 @@ private fun SearchField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = TextStyle(
-                        color = JskColors.TextPrimary,
-                        fontSize = 15.sp
-                    ),
+                    textStyle = TextStyle(color = JskColors.TextPrimary, fontSize = 15.sp),
                     cursorBrush = SolidColor(JskColors.Accent),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        imeAction = ImeAction.Search
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onSearch = { onSubmit() }
-                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
@@ -348,7 +515,10 @@ private fun SearchField(
                     modifier = Modifier
                         .size(20.dp)
                         .clip(RoundedCornerShape(50))
-                        .clickable { onQueryChange("") }
+                        .clickable {
+                            onQueryChange("")
+                            runCatching { focusRequester.requestFocus() }
+                        }
                 )
             }
         }
@@ -356,7 +526,7 @@ private fun SearchField(
 }
 
 @Composable
-private fun CurrentLangHint() {
+private fun CatalogueHint() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -366,20 +536,114 @@ private fun CurrentLangHint() {
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArt(url = null, size = 40.dp, corner = 8.dp, circular = true)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                text = "Hindi, Punjabi, Tamil, English & more",
-                style = MaterialTheme.typography.titleMedium,
-                color = JskColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Hindi, Punjabi, Tamil, English & more",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = JskColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(6.dp))
+                Pill("free")
+            }
             Text(
                 text = "Powered by JioSaavn's catalogue",
                 style = MaterialTheme.typography.bodySmall,
                 color = JskColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchMiniPlayer(
+    title: String,
+    subtitle: String,
+    imageUrl: String?,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    progress: Float,
+    onToggle: () -> Unit,
+    onNext: () -> Unit
+) {
+    val animatedProgress by animateFloatAsState(progress.coerceIn(0f, 1f), label = "searchProgress")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(JskColors.SurfaceHighest)
+    ) {
+        LinearProgressIndicator(
+            progress = { animatedProgress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp),
+            color = JskColors.Accent,
+            trackColor = Color.Transparent
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            app.jskmusic.ui.components.CoverArt(url = imageUrl, size = 40.dp, corner = 6.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = JskColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JskColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = JskColors.Accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .padding(end = 2.dp)
+                )
+            } else {
+                PlayingBars(isPlaying = isPlaying, modifier = Modifier.padding(end = 8.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = if (isPlaying) {
+                    androidx.compose.material.icons.Icons.Rounded.Pause
+                } else {
+                    androidx.compose.material.icons.Icons.Rounded.PlayArrow
+                },
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = JskColors.TextPrimary,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(50))
+                    .pressScale { onToggle() }
+                    .padding(3.dp)
+            )
+            Icon(
+                androidx.compose.material.icons.Icons.Rounded.SkipNext,
+                contentDescription = "Next",
+                tint = JskColors.TextPrimary,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(50))
+                    .pressScale { onNext() }
+                    .padding(2.dp)
             )
         }
     }

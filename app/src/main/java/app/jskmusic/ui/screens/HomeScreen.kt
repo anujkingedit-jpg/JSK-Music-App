@@ -1,11 +1,17 @@
 package app.jskmusic.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,11 +24,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,48 +48,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.jskmusic.data.AlbumSummary
-import app.jskmusic.data.PlaylistSummary
+import app.jskmusic.data.ArtistSummary
+import app.jskmusic.data.HomeFeed
 import app.jskmusic.data.Track
-import app.jskmusic.playback.PlayerController
 import app.jskmusic.ui.LocalAppContainer
+import app.jskmusic.ui.components.Chip
 import app.jskmusic.ui.components.CoverArt
 import app.jskmusic.ui.components.MediaCard
+import app.jskmusic.ui.components.Pill
+import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.components.SectionHeader
 import app.jskmusic.ui.components.SectionSpacing
 import app.jskmusic.ui.components.SkeletonList
 import app.jskmusic.ui.components.TrackRow
+import app.jskmusic.ui.components.pressScale
 import app.jskmusic.ui.theme.JskColors
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-
-/**
- * Home is built from editorial-style shelves. The API has no "trending"
- * endpoint, so the shelves are curated queries over JioSaavn's catalogue plus
- * the user's own recent listening.
- */
-private data class Shelf(val title: String, val query: String)
-
-private val shelves = listOf(
-    Shelf("Bollywood Hits", "hindi hits"),
-    Shelf("Lo-Fi & Chill", "lofi chill"),
-    Shelf("Punjabi Bangers", "punjabi hits"),
-    Shelf("Romantic", "romantic love songs"),
-    Shelf("Workout", "workout gym energy"),
-    Shelf("English Top", "english pop hits"),
-    Shelf("Indie India", "indie india"),
-    Shelf("90s Nostalgia", "90s hindi songs"),
-    Shelf("Tamil Melody", "tamil melody hits"),
-    Shelf("Party Night", "party dance hits")
-)
-
-private val quickAlbumQueries = listOf("latest hindi albums", "top albums", "new releases")
-private val artistQueries = listOf("arijit singh", "shreya ghoshal", "diljit dosanjh", "pritam", "ed sheeran", "anirudh")
 
 @Composable
 fun HomeScreen(
@@ -86,56 +76,33 @@ fun HomeScreen(
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenPlayer: () -> Unit
+    onOpenPlayer: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
     val player = container.player
     val library = container.library
-
     val playerState by player.state.collectAsStateWithLifecycle()
 
-    var trending by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var albums by remember { mutableStateOf<List<AlbumSummary>>(emptyList()) }
-    var artists by remember { mutableStateOf<List<app.jskmusic.data.ArtistSummary>>(emptyList()) }
-    var shelfData by remember { mutableStateOf<Map<String, List<Track>>>(emptyMap()) }
-    var playlists by remember { mutableStateOf<List<PlaylistSummary>>(emptyList()) }
+    var feed by remember { mutableStateOf(HomeFeed()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var reloadToken by remember { mutableStateOf(0) }
+    var language by remember { mutableStateOf("Hindi") }
+    var greeting by remember { mutableStateOf("") }
 
     LaunchedEffect(reloadToken) {
         loading = true
         failed = false
-        runCatching {
-            coroutineScope {
-                val trendingDeferred = async { container.api.searchSongs("top hits 2025", limit = 20) }
-                val albumsDeferred = async {
-                    container.api.searchAlbums(quickAlbumQueries.random(), limit = 20)
-                }
-                val artistsDeferred = async {
-                    container.api.searchArtists(artistQueries.random(), limit = 20)
-                }
-                val playlistsDeferred = async {
-                    container.api.searchPlaylists("mood", limit = 20)
-                }
-                val shelvesDeferred = async {
-                    shelves.take(6).map { shelf ->
-                        shelf.title to runCatching {
-                            container.api.searchSongs(shelf.query, limit = 12)
-                        }.getOrDefault(emptyList())
-                    }.toMap()
-                }
-                trending = trendingDeferred.await()
-                albums = albumsDeferred.await()
-                artists = artistsDeferred.await()
-                playlists = playlistsDeferred.await()
-                shelfData = shelvesDeferred.await()
-            }
-        }.onFailure { failed = true }
+        greeting = greetingForHour()
+        runCatching { container.api.homeFeed() }
+            .onSuccess { feed = it }
+            .onFailure { failed = true }
         loading = false
     }
 
     fun playAll(tracks: List<Track>, index: Int = 0) {
+        if (tracks.isEmpty()) return
         player.playTracks(tracks, index)
         onOpenPlayer()
     }
@@ -145,158 +112,90 @@ fun HomeScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0E3B24), JskColors.Background),
-                    endY = 900f
+                    colors = listOf(Color(0xFF0C3A24), Color(0xFF071A12), JskColors.Background),
+                    endY = 1000f
                 )
             ),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 28.dp)
     ) {
-        item {
-            Column(Modifier.statusBarsPadding()) {
-                HomeHeader(onOpenSearch = onOpenSearch)
-            }
-        }
+        item { HomeHeader(greeting, onOpenSearch, onOpenSettings) }
 
         if (loading) {
             item { SkeletonList(rows = 8, modifier = Modifier.padding(top = 16.dp)) }
-        } else if (failed) {
+            return@LazyColumn
+        }
+        if (failed) {
             item {
-                RetryRow(
-                    onRetry = {
-                        failed = false
-                        loading = true
-                        reloadToken++
-                    }
-                )
+                RetryRow {
+                    failed = false
+                    loading = true
+                    reloadToken++
+                }
             }
-        } else {
-            if (trending.isNotEmpty()) {
-                item {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        ShuffleHero(
-                            trending = trending,
-                            isPlaying = playerState.isPlaying,
-                            onPlay = { playAll(trending.shuffled()) }
-                        )
+            return@LazyColumn
+        }
+
+        // ---------------------------------------------------- quick mix tiles
+        item {
+            QuickTiles(
+                recent = library.recentTracks().take(4),
+                likedCount = library.likedTracks().size,
+                onShuffleLiked = {
+                    val liked = library.likedTracks()
+                    if (liked.isNotEmpty()) playAll(liked.shuffled())
+                },
+                onRadio = {
+                    val seed = playerState.current ?: feed.trending.firstOrNull()
+                    val tracks = if (seed != null) feed.trending.shuffled() else emptyList()
+                    if (tracks.isNotEmpty()) playAll(tracks)
+                },
+                onRecent = { index ->
+                    val recent = library.recentTracks()
+                    if (recent.isNotEmpty()) playAll(recent, index)
+                }
+            )
+        }
+
+        // ---------------------------------------------------- hero shuffle
+        if (feed.trending.isNotEmpty()) {
+            item {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    ShuffleHero(
+                        track = feed.trending.first(),
+                        isPlaying = playerState.isPlaying,
+                        onPlay = { playAll(feed.trending.shuffled()) }
+                    )
+                }
+            }
+        }
+
+        // ---------------------------------------------------- language tabs
+        if (feed.languages.isNotEmpty()) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(feed.languages.keys.toList()) { key ->
+                        Chip(label = key, selected = language == key) { language = key }
                     }
                 }
+            }
+            val languageTracks = feed.languages[language].orEmpty()
+            if (languageTracks.isNotEmpty()) {
                 item {
                     Column {
-                        SectionHeader("Trending now", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        trending.take(8).forEach { track ->
-                            TrackRow(
-                                track = track,
-                                isCurrent = playerState.current?.id == track.id,
-                                isPlaying = playerState.isPlaying,
-                                onClick = { playAll(trending, trending.indexOf(track)) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            val recent = library.recentTracks()
-            if (recent.isNotEmpty()) {
-                item {
-                    Column(Modifier.padding(top = SectionSpacing)) {
-                        SectionHeader("Jump back in", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            recent.take(2).forEach { track ->
-                                RecentCard(
-                                    track = track,
-                                    modifier = Modifier.weight(1f)
-                                ) { playAll(listOf(track)) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (albums.isNotEmpty()) {
-                item {
-                    Column(Modifier.padding(top = SectionSpacing)) {
-                        SectionHeader("Popular albums", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        SectionHeader(
+                            "$language picks",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(albums) { album ->
-                                MediaCard(
-                                    title = album.title,
-                                    subtitle = album.subtitle,
-                                    imageUrl = album.imageUrl,
-                                    onClick = { onOpenAlbum(album.id) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (artists.isNotEmpty()) {
-                item {
-                    Column(Modifier.padding(top = SectionSpacing)) {
-                        SectionHeader("Artists for you", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(artists) { artist ->
-                                MediaCard(
-                                    title = artist.title,
-                                    subtitle = "Artist",
-                                    imageUrl = artist.imageUrl,
-                                    circular = true,
-                                    onClick = { onOpenArtist(artist.id) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (playlists.isNotEmpty()) {
-                item {
-                    Column(Modifier.padding(top = SectionSpacing)) {
-                        SectionHeader("Playlists", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(playlists) { playlist ->
-                                MediaCard(
-                                    title = playlist.title,
-                                    subtitle = playlist.subtitle,
-                                    imageUrl = playlist.imageUrl,
-                                    onClick = { onOpenPlaylist(playlist.id) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Extra shelves, each a horizontal carousel of playable tracks.
-            shelves.take(6).forEach { shelf ->
-                val tracks = shelfData[shelf.title].orEmpty()
-                if (tracks.isNotEmpty()) {
-                    item(key = "shelf-${shelf.title}") {
-                        Column(Modifier.padding(top = SectionSpacing)) {
-                            SectionHeader(
-                                shelf.title,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(tracks) { track ->
-                                    TrackCard(track) { playAll(tracks, tracks.indexOf(track)) }
+                            items(languageTracks) { track ->
+                                TrackCard(track) {
+                                    playAll(languageTracks, languageTracks.indexOf(track))
                                 }
                             }
                         }
@@ -304,56 +203,353 @@ fun HomeScreen(
                 }
             }
         }
+
+        // ---------------------------------------------------- jump back in
+        val recent = library.recentTracks()
+        if (recent.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Jump back in",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        recent.take(2).forEachIndexed { index, track ->
+                            RecentCard(
+                                track = track,
+                                modifier = Modifier.weight(1f)
+                            ) { playAll(recent, index) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- trending list
+        if (feed.trending.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Trending now",
+                        action = "Play all",
+                        onAction = { playAll(feed.trending) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    feed.trending.take(8).forEachIndexed { index, track ->
+                        val isCurrent = playerState.current?.id == track.id
+                        TrackRow(
+                            track = track,
+                            isCurrent = isCurrent,
+                            isPlaying = playerState.isPlaying,
+                            onClick = { playAll(feed.trending, index) },
+                            trailing = {
+                                if (isCurrent) {
+                                    PlayingBars(isPlaying = playerState.isPlaying)
+                                } else {
+                                    Text(
+                                        "${index + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = JskColors.TextSecondary
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- albums
+        if (feed.albums.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Popular albums",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(feed.albums.distinctBy { it.id }) { album ->
+                            MediaCard(
+                                title = album.title,
+                                subtitle = album.subtitle,
+                                imageUrl = album.imageUrl,
+                                onClick = { onOpenAlbum(album.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- artists
+        if (feed.artists.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Artists for you",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(feed.artists.distinctBy { it.id }) { artist: ArtistSummary ->
+                            MediaCard(
+                                title = artist.title,
+                                subtitle = "Artist",
+                                imageUrl = artist.imageUrl,
+                                circular = true,
+                                onClick = { onOpenArtist(artist.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- playlists
+        if (feed.playlists.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Made for you",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(feed.playlists.distinctBy { it.id }) { playlist ->
+                            MediaCard(
+                                title = playlist.title,
+                                subtitle = playlist.subtitle,
+                                imageUrl = playlist.imageUrl,
+                                onClick = { onOpenPlaylist(playlist.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- icon grid
+        if (feed.shelves.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(top = SectionSpacing)) {
+                    SectionHeader(
+                        "Browse categories",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        feed.shelves.keys.chunked(2).forEach { pair ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { title ->
+                                    val tracks = feed.shelves[title].orEmpty()
+                                    CategoryTile(
+                                        title = title,
+                                        imageUrl = tracks.firstOrNull()?.imageUrl,
+                                        count = tracks.size,
+                                        modifier = Modifier.weight(1f)
+                                    ) { playAll(tracks) }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------------------------------------- mood carousels
+        feed.shelves.forEach { (title, tracks) ->
+            if (tracks.isNotEmpty()) {
+                item(key = "shelf-$title") {
+                    Column(Modifier.padding(top = 18.dp)) {
+                        SectionHeader(
+                            title,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(tracks) { track ->
+                                TrackCard(track) { playAll(tracks, tracks.indexOf(track)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Music by JioSaavn · JSK Music is free, forever",
+                style = MaterialTheme.typography.labelSmall,
+                color = JskColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 26.dp)
+            )
+        }
     }
 }
 
+private fun greetingForHour(hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): String =
+    when (hour) {
+        in 4..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Late night vibes"
+    }
+
 @Composable
-private fun HomeHeader(onOpenSearch: () -> Unit) {
+private fun HomeHeader(greeting: String, onOpenSearch: () -> Unit, onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = "JSK",
-                style = MaterialTheme.typography.displaySmall,
-                color = JskColors.Accent,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-1).sp
-            )
-            Text(
-                text = "Unlimited music. Free forever.",
+                text = greeting.ifBlank { "JSK" },
                 style = MaterialTheme.typography.bodySmall,
                 color = JskColors.TextSecondary
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "JSK",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = JskColors.Accent,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-1).sp
+                )
+                Spacer(Modifier.width(8.dp))
+                Pill("free")
+            }
         }
         Box(
             modifier = Modifier
                 .size(42.dp)
                 .clip(RoundedCornerShape(50))
                 .background(JskColors.SurfaceHigh)
-                .clickable(onClick = onOpenSearch),
+                .pressScale { onOpenSearch() },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Rounded.Search, "Search", tint = JskColors.TextPrimary)
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(50))
+                .background(JskColors.SurfaceHigh)
+                .pressScale { onOpenSettings() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Settings, "Settings", tint = JskColors.TextPrimary)
         }
     }
 }
 
 @Composable
-private fun ShuffleHero(trending: List<Track>, isPlaying: Boolean, onPlay: () -> Unit) {
+private fun QuickTiles(
+    recent: List<Track>,
+    likedCount: Int,
+    onShuffleLiked: () -> Unit,
+    onRadio: () -> Unit,
+    onRecent: (Int) -> Unit
+) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuickTile(
+                label = "Shuffle\n${if (likedCount > 0) "$likedCount liked" else "discover"}",
+                icon = { Icon(Icons.Rounded.Shuffle, null, tint = Color.Black) },
+                modifier = Modifier.weight(1f),
+                onClick = if (likedCount > 0) onShuffleLiked else onRadio
+            )
+            QuickTile(
+                label = "Radio",
+                icon = { Icon(Icons.Rounded.Bolt, null, tint = Color.Black) },
+                modifier = Modifier.weight(1f),
+                onClick = onRadio
+            )
+        }
+        if (recent.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                recent.forEachIndexed { index, track ->
+                    RecentCard(track = track, modifier = Modifier.weight(1f)) { onRecent(index) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    label: String,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                Brush.linearGradient(listOf(JskColors.Accent, JskColors.AccentDim))
+            )
+            .pressScale(0.96f, onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            color = Color.Black,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ShuffleHero(track: Track, isPlaying: Boolean, onPlay: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(JskColors.SurfaceHigh)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF1F5A3B), JskColors.SurfaceHigh)
+                )
+            )
             .clickable(onClick = onPlay)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArt(url = trending.firstOrNull()?.imageUrl, size = 64.dp, corner = 10.dp)
+        CoverArt(url = track.imageUrl, size = 64.dp, corner = 10.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -373,7 +569,8 @@ private fun ShuffleHero(trending: List<Track>, isPlaying: Boolean, onPlay: () ->
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(50))
-                .background(JskColors.Accent),
+                .background(JskColors.Accent)
+                .pressScale { onPlay() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -390,23 +587,57 @@ private fun ShuffleHero(trending: List<Track>, isPlaying: Boolean, onPlay: () ->
 private fun RecentCard(track: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier = modifier
-            .height(56.dp)
+            .height(52.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(JskColors.SurfaceHigh)
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArt(url = track.imageUrl, size = 56.dp, corner = 8.dp)
+        CoverArt(url = track.imageUrl, size = 52.dp, corner = 8.dp)
         Spacer(Modifier.width(8.dp))
         Text(
             text = track.title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = JskColors.TextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp)
+                .padding(end = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun CategoryTile(
+    title: String,
+    imageUrl: String?,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(72.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(JskColors.SurfaceHigh)
+            .clickable(onClick = onClick)
+    ) {
+        CoverArt(
+            url = imageUrl,
+            size = 72.dp,
+            corner = 10.dp,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = JskColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp, end = 60.dp)
         )
     }
 }
@@ -415,11 +646,11 @@ private fun RecentCard(track: Track, modifier: Modifier = Modifier, onClick: () 
 private fun TrackCard(track: Track, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .width(130.dp)
+            .width(132.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
     ) {
-        CoverArt(url = track.imageUrl, size = 130.dp, corner = 10.dp)
+        CoverArt(url = track.imageUrl, size = 132.dp, corner = 10.dp)
         Spacer(Modifier.height(6.dp))
         Text(
             text = track.title,

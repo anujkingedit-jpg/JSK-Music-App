@@ -94,3 +94,13 @@ data class UserPlaylist(
     val tracks: List<Track> = emptyList(),
     val createdAt: Long = 0L
 )
+
+/** One shot of editorial content for the home screen. */
+data class HomeFeed(
+    val trending: List<Track> = emptyList(),
+    val albums: List<AlbumSummary> = emptyList(),
+    val artists: List<ArtistSummary> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList(),
+    val shelves: Map<String, List<Track>> = emptyMap(),
+    val languages: Map<String, List<Track>> = emptyMap()
+)

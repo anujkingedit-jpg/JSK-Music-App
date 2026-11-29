@@ -3,6 +3,8 @@ package app.jskmusic.data
 import android.util.Log
 import app.jskmusic.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,6 +27,8 @@ import java.util.concurrent.TimeUnit
  */
 class MusicApi(
     cacheDir: File,
+    private val settings: SettingsStore,
+    private val cache: TrackCache,
     private val baseUrl: String = BuildConfig.API_BASE
 ) {
     private val json = Json {
@@ -118,7 +122,9 @@ class MusicApi(
     }
 
     suspend fun album(id: String): AlbumDetail {
-        val body = get("/api/albums", mapOf("id" to id))
+        // `artists=1` asks the wrapper for the artist images on the album; the
+        // parameter is ignored gracefully if an older build does not know it.
+        val body = get("/api/albums", mapOf("id" to id, "artists" to "1"))
         val dto = json.decodeFromString<Envelope<AlbumDto>>(body).data
             ?: throw ApiException(404, "Album not found")
         return dto.toDetail()
@@ -150,9 +156,57 @@ class MusicApi(
             .data?.albums.orEmpty().map { it.toSummary() }
     }
 
+    /**
+     * Everything the home screen needs, fetched concurrently. Individual
+     * failures degrade to an empty shelf instead of blanking the whole page.
+     */
+    suspend fun homeFeed(): HomeFeed = coroutineScope {
+        val trendingDeferred = async {
+            runCatching { searchSongs("top hits 2025", limit = 20) }.getOrDefault(emptyList())
+        }
+        val albumsDeferred = async {
+            runCatching { searchAlbums(HOME_ALBUM_QUERIES.random(), limit = 20) }.getOrDefault(emptyList())
+        }
+        val artistsDeferred = async {
+            runCatching { searchArtists(HOME_ARTIST_QUERIES.random(), limit = 20) }.getOrDefault(emptyList())
+        }
+        val playlistsDeferred = async {
+            runCatching { searchPlaylists("mood", limit = 20) }.getOrDefault(emptyList())
+        }
+        val shelvesDeferred = async {
+            SHELF_QUERIES.map { (title, query) ->
+                title to runCatching { searchSongs(query, limit = 12) }.getOrDefault(emptyList())
+            }.toMap()
+        }
+        val languagesDeferred = async {
+            LANGUAGE_QUERIES.map { (language, queries) ->
+                language to runCatching { searchSongs(queries.random(), limit = 14) }.getOrDefault(emptyList())
+            }.toMap()
+        }
+
+        HomeFeed(
+            trending = trendingDeferred.await(),
+            albums = albumsDeferred.await(),
+            artists = artistsDeferred.await(),
+            playlists = playlistsDeferred.await(),
+            shelves = shelvesDeferred.await(),
+            languages = languagesDeferred.await()
+        )
+    }
+
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
+    }
+
+    /**
+     * Autoplay radio: songs similar to [seedId], excluding tracks already heard
+     * in this session so the queue keeps flowing instead of looping.
+     */
+    suspend fun radio(seedId: String, exclude: Set<String>, limit: Int = 15): List<Track> {
+        val suggestions = runCatching { suggestions(seedId, limit = limit + exclude.size) }
+            .getOrDefault(emptyList())
+        return suggestions.filterNot { it.id in exclude }.distinctBy { it.id }.take(limit)
     }
 
     suspend fun suggestions(id: String, limit: Int = 12): List<Track> {
@@ -166,6 +220,8 @@ class MusicApi(
      * for the session because the CDN URLs are stable.
      */
     suspend fun resolveStream(track: Track): String? {
+        // A cached copy always wins: instant start, works with no connection.
+        cache.localUri(track.id)?.let { return it }
         if (!track.streamUrl.isNullOrBlank()) return track.streamUrl
 
         streamLock.withLock {
@@ -178,7 +234,7 @@ class MusicApi(
                 .data.orEmpty()
                 .firstOrNull { it.id == track.id }
                 ?.downloadUrl
-                ?.bestStream()
+                ?.bestStream(settings.current.audioQuality.key)
         }.onFailure { Log.w(TAG, "resolveStream failed for ${track.id}", it) }.getOrNull()
 
         streamLock.withLock { streamCache[track.id] = resolved }
@@ -187,15 +243,24 @@ class MusicApi(
 
     /** Several playable URLs at once — cheaper than one request per track. */
     suspend fun resolveStreams(tracks: List<Track>): Map<String, String> {
-        val known = tracks.mapNotNull { t -> t.streamUrl?.let { t.id to it } }.toMap()
-        val missing = tracks.filter { it.streamUrl.isNullOrBlank() }.map { it.id }.distinct()
+        val cached = tracks.mapNotNull { t -> cache.localUri(t.id)?.let { t.id to it } }.toMap()
+        val known = cached + tracks.mapNotNull { t ->
+            if (cached.containsKey(t.id)) null else t.streamUrl?.let { t.id to it }
+        }
+        val missing = tracks
+            .filter { !cached.containsKey(it.id) && it.streamUrl.isNullOrBlank() }
+            .map { it.id }
+            .distinct()
         if (missing.isEmpty()) return known
 
         val fetched = runCatching {
             missing.chunked(20).flatMap { chunk ->
                 val body = get("/api/songs", mapOf("ids" to chunk.joinToString(",")))
                 json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
-                    .mapNotNull { dto -> dto.downloadUrl.bestStream()?.let { dto.id to it } }
+                    .mapNotNull { dto ->
+                        dto.downloadUrl.bestStream(settings.current.audioQuality.key)
+                            ?.let { dto.id to it }
+                    }
             }.toMap()
         }.onFailure { Log.w(TAG, "resolveStreams failed", it) }.getOrDefault(emptyMap())
 
@@ -207,6 +272,34 @@ class MusicApi(
 
     private companion object {
         const val TAG = "MusicApi"
+
+        val HOME_ALBUM_QUERIES = listOf("latest hindi albums", "top albums", "new releases")
+        val HOME_ARTIST_QUERIES = listOf(
+            "arijit singh", "shreya ghoshal", "diljit dosanjh",
+            "pritam", "ed sheeran", "anirudh ravichander"
+        )
+
+        /** Home carousels: title to search query. */
+        val SHELF_QUERIES = listOf(
+            "Bollywood Hits" to "hindi hits",
+            "Lo-Fi & Chill" to "lofi chill",
+            "Punjabi Bangers" to "punjabi hits",
+            "Romantic" to "romantic love songs",
+            "Workout" to "workout gym energy",
+            "Indie India" to "indie india",
+            "90s Nostalgia" to "90s hindi songs",
+            "Party Night" to "party dance hits"
+        )
+
+        /** Language tabs on the home screen. */
+        val LANGUAGE_QUERIES = listOf(
+            "Hindi" to listOf("hindi new songs", "hindi hits"),
+            "Punjabi" to listOf("punjabi hits", "punjabi new songs"),
+            "Tamil" to listOf("tamil hits", "tamil melody"),
+            "Telugu" to listOf("telugu hits", "telugu melody"),
+            "English" to listOf("english pop hits", "english top songs"),
+            "Bhojpuri" to listOf("bhojpuri hits", "bhojpuri songs")
+        )
     }
 }
 

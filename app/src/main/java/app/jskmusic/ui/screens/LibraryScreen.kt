@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -58,7 +59,7 @@ import app.jskmusic.ui.components.TrackRow
 import app.jskmusic.ui.theme.JskColors
 
 private enum class LibraryTab(val label: String) {
-    LIKED("Liked"), PLAYLISTS("Playlists"), RECENT("Recent")
+    LIKED("Liked"), PLAYLISTS("Playlists"), RECENT("Recent"), OFFLINE("Offline")
 }
 
 @Composable
@@ -74,6 +75,12 @@ fun LibraryScreen(onOpenUserPlaylist: (String) -> Unit) {
     var playlists by remember { mutableStateOf(library.playlists()) }
     var showCreate by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+
+    val cache = container.cache
+    val cachedIds by cache.cachedIds.collectAsStateWithLifecycle()
+    // Everything that ever played is in "recent", so that is also our pool of
+    // downloadable tracks — filter it down to the ones sitting on disk.
+    val offlineTracks = recent.filter { it.id in cachedIds }
 
     LazyColumn(
         modifier = Modifier
@@ -236,6 +243,38 @@ fun LibraryScreen(onOpenUserPlaylist: (String) -> Unit) {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            LibraryTab.OFFLINE -> {
+                if (offlineTracks.isEmpty()) {
+                    item {
+                        EmptyState(
+                            icon = Icons.Rounded.DownloadDone,
+                            title = "No offline songs yet",
+                            message = "Songs you play are saved automatically. " +
+                                "You can also use ⋮ → Download for offline."
+                        )
+                    }
+                } else {
+                    item {
+                        MiniPlayRow(
+                            title = "Available offline",
+                            count = offlineTracks.size,
+                            icon = { Icon(Icons.Rounded.DownloadDone, null, tint = JskColors.Accent) },
+                            onPlay = { player.playTracks(offlineTracks, 0) }
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    itemsIndexed(offlineTracks) { index, track ->
+                        TrackRow(
+                            track = track,
+                            isCurrent = playerState.current?.id == track.id,
+                            isPlaying = playerState.isPlaying,
+                            onClick = { player.playTracks(offlineTracks, index) },
+                            trailing = { TrackOverflow(track, library, player) }
+                        )
                     }
                 }
             }
