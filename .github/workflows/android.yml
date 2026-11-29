@@ -27,10 +27,15 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee build-debug.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            grep -E "^e: |error:|^FAILURE:|What went wrong" build-debug.log | head -40 | \
-              while IFS= read -r line; do
-                echo "::error title=DebugBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
-              done
+            # Compiler diagnostics first, then the tail of the log (which always
+            # contains the Gradle failure reason).
+            { grep -E "^e: |error:|^FAILURE:|What went wrong|Caused by|> Task .*FAILED" build-debug.log || true; } \
+              | head -30 | while IFS= read -r line; do
+                  echo "::error title=DebugBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+                done
+            tail -n 40 build-debug.log | while IFS= read -r line; do
+              echo "::error title=DebugLog::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+            done
             exit "$status"
           fi
 
@@ -48,10 +53,13 @@ jobs:
           ./gradlew :app:assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build-release.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            grep -E "^e: |error:|Missing class|^FAILURE:|What went wrong|Caused by" build-release.log | head -40 | \
-              while IFS= read -r line; do
-                echo "::error title=ReleaseBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
-              done
+            { grep -E "^e: |error:|Missing class|^FAILURE:|What went wrong|Caused by" build-release.log || true; } \
+              | head -30 | while IFS= read -r line; do
+                  echo "::error title=ReleaseBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+                done
+            tail -n 40 build-release.log | while IFS= read -r line; do
+              echo "::error title=ReleaseLog::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+            done
             exit "$status"
           fi
 
