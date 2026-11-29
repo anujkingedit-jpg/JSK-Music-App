@@ -3,7 +3,10 @@ package app.jskmusic.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
@@ -76,21 +79,19 @@ fun DownloadButton(
 
     var justFinished by remember(track.id) { mutableStateOf(false) }
     val pop = remember { Animatable(1f) }
-    val rotation = remember { Animatable(0f) }
 
-    LaunchedEffect(isDownloading) {
-        if (isDownloading) {
-            rotation.animateTo(
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(900, easing = LinearEasing),
-                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                )
-            )
-        } else {
-            rotation.snapTo(0f)
-        }
-    }
+    // An infinite rotation belongs on an InfiniteTransition: Animatable.animateTo
+    // is meant for finite animations and never completes with a repeat spec.
+    val spin = rememberInfiniteTransition(label = "downloadSpin")
+    val rotation by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rotation"
+    )
 
     LaunchedEffect(justFinished) {
         if (justFinished) {
@@ -139,7 +140,7 @@ fun DownloadButton(
                 )
                 drawArc(
                     color = JskColors.Accent,
-                    startAngle = rotation.value,
+                    startAngle = rotation,
                     sweepAngle = 90f,
                     useCenter = false,
                     topLeft = Offset(stroke / 2, stroke / 2),

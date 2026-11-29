@@ -54,9 +54,36 @@ object CrashLog {
             }
         }.toString()
 
-        val merged = (body + "\n" + read()).take(MAX_CHARS)
+        // A crash inside a frame callback repeats on every frame; writing each
+        // copy buries the useful information. Collapse identical traces into one
+        // entry with a repeat counter.
+        val signature = throwableSignature(throwable)
+        val existing = read()
+
+        val marker = "#sig:$signature hits="
+        if (existing.contains("\n$marker")) {
+            val hits = existing.substringAfter("\n$marker")
+                .substringBefore("\n")
+                .toIntOrNull() ?: 1
+            val updated = existing.replaceFirst("$marker$hits", "$marker${hits + 1}")
+            runCatching { file().writeText(updated) }
+            return
+        }
+
+        val entry = body + "\n$marker" + "1\n"
+        val merged = (entry + existing).take(MAX_CHARS)
         runCatching { file().writeText(merged) }
     }
+
+    /** Stable identity for a failure: type + the first few stack frames. */
+    private fun throwableSignature(throwable: Throwable): String =
+        buildString {
+            append(throwable::class.java.name)
+            throwable.stackTrace.take(4).forEach { frame ->
+                append('|').append(frame.className).append('.').append(frame.methodName)
+            }
+            append('|').append(throwable.message ?: "")
+        }.hashCode().toUInt().toString(16)
 
     /** Most recent crash first, or an empty string when there has never been one. */
     fun read(): String = runCatching {
