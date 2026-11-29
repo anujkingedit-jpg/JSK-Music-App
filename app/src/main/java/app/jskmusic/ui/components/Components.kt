@@ -3,6 +3,7 @@ package app.jskmusic.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -132,6 +133,7 @@ fun SectionHeader(
  * One row in a track list: artwork, title/artist, and a trailing slot that the
  * caller fills with a play indicator, favourite button or overflow menu.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,

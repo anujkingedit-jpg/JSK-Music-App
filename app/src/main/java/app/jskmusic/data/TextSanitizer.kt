@@ -28,9 +28,9 @@ object TextSanitizer {
 
     fun clean(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        var text = raw
+        var text: String = raw
         repeat(3) {
-            val decoded = decodeOnce(text)
+            val decoded: String = decodeOnce(text)
             if (decoded == text) return@repeat
             text = decoded
         }
