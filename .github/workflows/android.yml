@@ -24,32 +24,57 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee build-debug.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            # Surface compiler diagnostics as annotations so they can be read
-            # straight from the Actions summary (and the REST API).
-            grep -E "^e: |^w: .*(deprecat|error)|error:|^FAILURE:|What went wrong" build.log \
-              | head -40 \
-              | while IFS= read -r line; do
-                  clean=$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)
-                  echo "::error title=GradleBuild::${clean}"
-                done
-            echo "::error title=GradleBuild::gradle exited with status $status"
+            grep -E "^e: |error:|^FAILURE:|What went wrong" build-debug.log | head -40 | \
+              while IFS= read -r line; do
+                echo "::error title=DebugBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+              done
             exit "$status"
           fi
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: jsk-music-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload build log
+      - name: Build minified release APK
+        shell: bash
+        run: |
+          set +e
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build-release.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^e: |error:|Missing class|^FAILURE:|What went wrong|Caused by" build-release.log | head -40 | \
+              while IFS= read -r line; do
+                echo "::error title=ReleaseBuild::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+              done
+            exit "$status"
+          fi
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jsk-music-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Report Kotlin warnings
+        if: always()
+        shell: bash
+        run: |
+          cat build-debug.log build-release.log 2>/dev/null | grep -E "^w: file://" | head -50 | \
+            while IFS= read -r line; do
+              echo "::notice title=KotlinWarning::$(printf '%s' "$line" | sed 's|file:///home/runner/work/JSK-Music-App/JSK-Music-App/||' | tr -d '\r' | cut -c1-900)"
+            done
+
+      - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
+          name: build-logs
+          path: build-*.log
           if-no-files-found: ignore
