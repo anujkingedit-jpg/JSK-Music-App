@@ -24,6 +24,18 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Player screen** | Full-screen artwork, scrubbing, share, queue sheet, sleep timer |
 | **Design** | Dark neon theme, mini-player docked above the bottom bar, smooth Compose animations, edge-to-edge |
 
+## Screens
+
+| Home | Search | Now playing |
+| --- | --- | --- |
+| Trending shelf, jump-back-in cards, popular albums, artists, playlists and mood carousels | Debounced global search across songs/artists/albums/playlists with browse chips | Full-bleed artwork, scrubber, shuffle/repeat, like, queue sheet, sleep timer |
+
+| Library | Album | Artist |
+| --- | --- | --- |
+| Liked songs, recent plays and your own playlists — all on-device | Track list with artist chips, play/shuffle, save whole album to a playlist | Photo, followers, bio, popular tracks and discography |
+
+> Screenshots are generated from the running app; drop them in `assets/screenshots/` to show them here.
+
 ## Build & install
 
 ### Option A — GitHub Actions (no local setup)
