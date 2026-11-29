@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Neon note inside the adaptive-icon safe zone (66dp centre) -->
+    <path
+        android:fillColor="#1ED760"
+        android:pathData="M62.5,28.5 L62.5,58.2 a9.2,9.2 0 1,1 -5.4,-8.4 L57.1,28.5 L80,34.5 L80,43.2 L62.5,38.8 Z" />
+    <path
+        android:fillColor="#1ED760"
+        android:pathData="M44,64.5 a6.2,6.2 0 1,0 12.4,0 a6.2,6.2 0 1,0 -12.4,0 Z" />
+    <path
+        android:fillColor="#0B0B0B"
+        android:pathData="M48.5,63.4 h3.4 v2.6 h-3.4 z" />
+</vector>
