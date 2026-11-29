@@ -72,7 +72,7 @@ import app.jskmusic.ui.screens.LibraryScreen
 import app.jskmusic.ui.screens.RemotePlaylistScreen
 import app.jskmusic.ui.screens.SearchScreen
 import app.jskmusic.ui.screens.UserPlaylistScreen
-import app.jskmusic.ui.screens.player.NowPlayingScreen
+import app.jskmusic.ui.screens.NowPlayingScreen
 
 @Composable
 fun JskRoot(container: AppContainer) {
