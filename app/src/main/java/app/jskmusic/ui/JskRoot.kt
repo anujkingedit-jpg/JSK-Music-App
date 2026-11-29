@@ -2,6 +2,9 @@ package app.jskmusic.ui
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -64,6 +67,7 @@ import app.jskmusic.AppContainer
 import app.jskmusic.data.Track
 import app.jskmusic.playback.PlayerController
 import app.jskmusic.ui.components.CoverArt
+import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.theme.JskColors
 import app.jskmusic.ui.screens.AlbumScreen
 import app.jskmusic.ui.screens.ArtistScreen
@@ -111,7 +115,11 @@ fun JskRoot(container: AppContainer) {
                     startDestination = Routes.HOME,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = padding.calculateBottomPadding())
+                        .padding(bottom = padding.calculateBottomPadding()),
+                    enterTransition = { fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 24 } },
+                    exitTransition = { fadeOut(tween(140)) },
+                    popEnterTransition = { fadeIn(tween(180)) },
+                    popExitTransition = { fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 24 } }
                 ) {
                     composable(Routes.HOME) {
                         HomeScreen(
@@ -329,6 +337,10 @@ private fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                PlayingBars(
+                    isPlaying = isPlaying,
+                    modifier = Modifier.padding(end = 2.dp)
+                )
                 Box(
                     Modifier
                         .size(34.dp)
