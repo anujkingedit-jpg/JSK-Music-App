@@ -175,32 +175,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Bass boost",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = JskColors.TextSecondary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Bass boost",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = JskColors.TextSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${state.bassBoost / 10}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = JskColors.Accent
+                        )
+                    }
                     Slider(
                         value = state.bassBoost / 1000f,
                         onValueChange = {
                             settings.setBassBoost((it * 1000).toInt())
-                            equalizer.apply(settings.current)
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = JskColors.Accent,
-                            activeTrackColor = JskColors.Accent,
-                            inactiveTrackColor = JskColors.SurfaceHighest
-                        )
-                    )
-                    Text(
-                        "Virtualizer (wider stereo)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = JskColors.TextSecondary
-                    )
-                    Slider(
-                        value = state.virtualizer / 1000f,
-                        onValueChange = {
-                            settings.setVirtualizer((it * 1000).toInt())
                             equalizer.apply(settings.current)
                         },
                         colors = SliderDefaults.colors(

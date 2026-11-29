@@ -2,22 +2,24 @@ package app.jskmusic.playback
 
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
-import android.media.audiofx.Virtualizer
 import android.util.Log
 import app.jskmusic.data.AppSettings
 import app.jskmusic.data.EqPreset
 import app.jskmusic.data.SettingsStore
 
 /**
- * Real DSP: an Android [Equalizer] plus optional bass boost and virtualizer
- * attached to the player's audio session. This is the same effect stack the
- * "premium" music apps charge for — here it is simply on.
+ * Real DSP: an Android [Equalizer] plus optional bass boost attached to the
+ * player's audio session. This is the same effect stack the "premium" music apps
+ * charge for — here it is simply on.
+ *
+ * `Virtualizer` is deprecated platform-wide (it no longer does anything on
+ * modern Android), so the stereo-widening effect from older presets is folded
+ * into bass boost and the sliders in Settings.
  */
 class EqualizerController(private val settings: SettingsStore) {
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
-    private var virtualizer: Virtualizer? = null
     private var attachedSession: Int = -1
 
     /** Number of bands the device exposes (usually 5, sometimes 3). */
@@ -41,11 +43,8 @@ class EqualizerController(private val settings: SettingsStore) {
             levelRange = eq.bandLevelRange.let { it[0].toInt()..it[1].toInt() }
             bassBoost = BassBoost(0, audioSessionId).apply {
                 enabled = settings.current.bassBoost > 0
+                @Suppress("DEPRECATION")
                 setStrength(settings.current.bassBoost.toShort())
-            }
-            virtualizer = Virtualizer(0, audioSessionId).apply {
-                enabled = settings.current.virtualizer > 0
-                setStrength(settings.current.virtualizer.toShort())
             }
             attachedSession = audioSessionId
             apply(settings.current)
@@ -65,11 +64,8 @@ class EqualizerController(private val settings: SettingsStore) {
             }
             bassBoost?.apply {
                 enabled = config.bassBoost > 0
+                @Suppress("DEPRECATION")
                 setStrength(config.bassBoost.coerceIn(0, 1000).toShort())
-            }
-            virtualizer?.apply {
-                enabled = config.virtualizer > 0
-                setStrength(config.virtualizer.coerceIn(0, 1000).toShort())
             }
         }.onFailure { Log.w(TAG, "Failed to apply equalizer config", it) }
     }
@@ -86,10 +82,8 @@ class EqualizerController(private val settings: SettingsStore) {
     fun release() {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
-        runCatching { virtualizer?.release() }
         equalizer = null
         bassBoost = null
-        virtualizer = null
         attachedSession = -1
     }
 

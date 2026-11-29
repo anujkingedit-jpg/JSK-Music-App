@@ -82,7 +82,8 @@ data class SongDto(
     val featuredArtists: String? = null,
     val singers: String? = null,
     val image: List<ImageDto> = emptyList(),
-    val downloadUrl: List<DownloadUrlDto> = emptyList()
+    val downloadUrl: List<DownloadUrlDto> = emptyList(),
+    val url: String? = null
 )
 
 @Serializable

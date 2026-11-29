@@ -20,7 +20,9 @@ data class Track(
     val durationSec: Int = 0,
     val language: String? = null,
     val year: String? = null,
-    val streamUrl: String? = null
+    val streamUrl: String? = null,
+    /** Canonical JioSaavn page, used for sharing. */
+    val shareUrl: String? = null
 ) {
     val durationMs: Long get() = durationSec * 1000L
 }

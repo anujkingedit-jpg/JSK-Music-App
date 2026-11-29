@@ -73,7 +73,8 @@ internal fun SongDto.toTrack(): Track {
         durationSec = duration ?: 0,
         language = language,
         year = year.asText(),
-        streamUrl = downloadUrl.bestStream()
+        streamUrl = downloadUrl.bestStream(),
+        shareUrl = url?.takeIf { it.isNotBlank() }
     )
 }
 

@@ -53,6 +53,7 @@ class PlayerController(
 
     @Volatile private var queuedTracks: List<Track> = emptyList()
     @Volatile private var currentIndex: Int = -1
+    @Volatile private var playbackSpeed: Float = 1f
 
     private var resolveJob: Job? = null
     private var sleepJob: Job? = null
@@ -216,6 +217,53 @@ class PlayerController(
         }
     }
 
+    /** 0.5x – 2x, applied to the active player and remembered for the next queue. */
+    fun setSpeed(speed: Float) {
+        playbackSpeed = speed.coerceIn(0.5f, 2f)
+        controller?.setPlaybackSpeed(playbackSpeed)
+        _state.value = _state.value.copy(speed = playbackSpeed)
+    }
+
+    /**
+     * Start a "song radio": the seed first, then similar tracks that keep
+     * flowing. This is the endless-play feature other apps gate behind premium.
+     */
+    fun startRadio(seed: Track) {
+        playTracks(listOf(seed), 0)
+        radioJob?.cancel()
+        radioJob = scope.launch {
+            val picks = withContext(Dispatchers.IO) { api.radio(seed.id, setOf(seed.id), 20) }
+            if (picks.isEmpty()) return@launch
+            val urls = withContext(Dispatchers.IO) { api.resolveStreams(picks) }
+            queuedTracks = listOf(seed) + picks.filter { urls.containsKey(it.id) }
+            picks.forEach { track ->
+                urls[track.id]?.let { url ->
+                    tracksById[track.id] = track
+                    heardIds.add(track.id)
+                    downloader.prefetch(track, url)
+                }
+            }
+            controller?.let { c ->
+                c.clearMediaItems()
+                val items = listOfNotNull(
+                    urls[seed.id]?.let { buildMediaItem(seed, it) } ?: seed.streamUrl?.let {
+                        buildMediaItem(seed, it)
+                    }
+                ) + picks.mapNotNull { track ->
+                    urls[track.id]?.let { buildMediaItem(track, it) }
+                }
+                if (items.isNotEmpty()) {
+                    c.addMediaItems(items)
+                    c.prepare()
+                    c.seekTo(0, 0)
+                    c.playWhenReady = true
+                    c.setPlaybackSpeed(playbackSpeed)
+                }
+            }
+            _state.value = _state.value.copy(queue = queuedTracks, currentIndex = 0, current = seed)
+        }
+    }
+
     fun sleepTimer(minutes: Int) {
         sleepJob?.cancel()
         if (minutes <= 0) {
@@ -332,6 +380,7 @@ class PlayerController(
                 c.addMediaItems(playable.map { (track, url) -> buildMediaItem(track, url) })
                 c.prepare()
                 c.seekTo(playIndex, 0)
+                c.setPlaybackSpeed(playbackSpeed)
                 c.playWhenReady = true
                 playable[playIndex].first.let { library.addRecent(it) }
                 currentIndex = playIndex
@@ -402,5 +451,6 @@ data class PlayerUiState(
     val repeat: Int = 0,
     val sleepTimerEndsAt: Long = 0L,
     val error: String? = null,
-    val radioActive: Boolean = false
+    val radioActive: Boolean = false,
+    val speed: Float = 1f
 )

@@ -204,9 +204,20 @@ class MusicApi(
      * in this session so the queue keeps flowing instead of looping.
      */
     suspend fun radio(seedId: String, exclude: Set<String>, limit: Int = 15): List<Track> {
+        // Suggestions alone are usually enough; if the API is thin, fall back to
+        // the seed's album so the queue always grows.
         val suggestions = runCatching { suggestions(seedId, limit = limit + exclude.size) }
             .getOrDefault(emptyList())
-        return suggestions.filterNot { it.id in exclude }.distinctBy { it.id }.take(limit)
+
+        val pool = suggestions.ifEmpty {
+            runCatching { song(seedId)?.albumId?.let { album(it).tracks }.orEmpty() }
+                .getOrDefault(emptyList())
+        }
+
+        return pool
+            .filterNot { it.id in exclude || it.id == seedId }
+            .distinctBy { it.id }
+            .take(limit)
     }
 
     suspend fun suggestions(id: String, limit: Int = 12): List<Track> {

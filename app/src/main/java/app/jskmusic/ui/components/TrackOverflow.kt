@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,6 +100,7 @@ fun TrackOverflow(
 ) {
     val scope = rememberCoroutineScope()
     val cache = LocalAppContainer.current.cache
+    val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
@@ -141,6 +145,15 @@ fun TrackOverflow(
                 expanded = false
                 player.addToQueue(track)
                 onToast("Added to queue")
+            }
+            MenuEntry(Icons.Rounded.Radio, "Start song radio") {
+                expanded = false
+                player.startRadio(track)
+                onToast("Radio started from \"${track.title}\"")
+            }
+            MenuEntry(Icons.Rounded.Share, "Share") {
+                expanded = false
+                shareTrack(context, track)
             }
             if (onRemove != null) {
                 MenuEntry(Icons.Rounded.Delete, "Remove from this playlist") {
@@ -332,6 +345,30 @@ fun PlaylistSaveDialog(
             dismissButton = {
                 TextButton(onClick = onDismiss) { Text("Cancel", color = JskColors.TextSecondary) }
             }
+        )
+    }
+}
+
+/**
+ * Shares a link to the song itself (the JioSaavn page) plus its title, rather
+ * than just text, so the receiver can actually find the track.
+ */
+fun shareTrack(context: android.content.Context, track: Track) {
+    val link = track.shareUrl
+    val text = buildString {
+        append(track.title)
+        if (track.artists.isNotBlank()) append(" — ").append(track.artists)
+        if (!link.isNullOrBlank()) append("\n").append(link)
+        append("\n\nvia JSK Music")
+    }
+    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_SUBJECT, track.title)
+        putExtra(android.content.Intent.EXTRA_TEXT, text)
+    }
+    runCatching {
+        context.startActivity(
+            android.content.Intent.createChooser(intent, "Share \"${track.title}\"")
         )
     }
 }

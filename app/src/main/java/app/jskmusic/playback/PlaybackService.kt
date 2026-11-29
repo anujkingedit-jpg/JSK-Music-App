@@ -17,7 +17,7 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
 
-    /** Android equalizer / bass boost / virtualizer attached to the audio session. */
+    /** Android equalizer + bass boost attached to the audio session. */
     private val equalizerController: EqualizerController by lazy {
         (application as JskApp).container.equalizer
     }

@@ -32,7 +32,6 @@ class SettingsStore(context: Context) {
             ?.mapNotNull { it.toIntOrNull() }
             ?: EqPreset.FLAT.gains,
         bassBoost = prefs.getInt(KEY_BASS, 0),
-        virtualizer = prefs.getInt(KEY_VIRTUALIZER, 0)
     )
 
     private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -62,8 +61,6 @@ class SettingsStore(context: Context) {
 
     fun setBassBoost(strength: Int) = commit { putInt(KEY_BASS, strength.coerceIn(0, 1000)) }
 
-    fun setVirtualizer(strength: Int) = commit { putInt(KEY_VIRTUALIZER, strength.coerceIn(0, 1000)) }
-
     private companion object {
         const val KEY_QUALITY = "quality"
         const val KEY_AUTOPLAY = "autoplay"
@@ -73,7 +70,6 @@ class SettingsStore(context: Context) {
         const val KEY_EQ_PRESET = "eq_preset"
         const val KEY_EQ_BANDS = "eq_bands"
         const val KEY_BASS = "bass_boost"
-        const val KEY_VIRTUALIZER = "virtualizer"
     }
 }
 
@@ -86,7 +82,6 @@ data class AppSettings(
     val equalizerPreset: String = EqPreset.FLAT.name,
     val equalizerBands: List<Int> = EqPreset.FLAT.gains,
     val bassBoost: Int = 0,
-    val virtualizer: Int = 0
 )
 
 /** Stream bitrates offered by the API. */

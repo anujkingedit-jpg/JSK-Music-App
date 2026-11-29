@@ -21,18 +21,23 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Artist pages** | Photo, follower count, verified badge, bio, popular tracks, discography |
 | **Album pages** | Full track list, total runtime, play + shuffle |
 | **Library (on-device)** | Liked songs, recently played, user-created playlists (create / add / remove) — stored in a local JSON file, no server |
+| **Offline** | Songs are cached to disk as you play them; explicit "Download for offline" in every ⋮ menu; cache size limit + one-tap clear; Offline tab in Library |
+| **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
+| **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
+| **Speed & sharing** | 0.5x–2x playback speed, share a real song link (not just text) |
 | **Player screen** | Full-screen artwork, scrubbing, share, queue sheet, sleep timer |
-| **Design** | Dark neon theme, mini-player docked above the bottom bar, smooth Compose animations, edge-to-edge |
+| **Design** | Dark neon theme, animated playing bars, press-spring buttons, gradient heroes, mini-player docked above the bottom bar, edge-to-edge |
+| **Settings** | Streaming quality (96/160/320 kbps), autoplay, equalizer, cache limits, honest "there is no premium tier" about section |
 
 ## Screens
 
 | Home | Search | Now playing |
 | --- | --- | --- |
-| Trending shelf, jump-back-in cards, popular albums, artists, playlists and mood carousels | Debounced global search across songs/artists/albums/playlists with browse chips | Full-bleed artwork, scrubber, shuffle/repeat, like, queue sheet, sleep timer |
+| Greeting, quick tiles, language picks (Hindi/Punjabi/Tamil/…), trending, category grid and mood carousels | Debounced global search with language filters, result counts, recent searches and an inline player | Full-bleed artwork, scrubber, speed, shuffle/repeat, like, radio, queue sheet, sleep timer, share |
 
-| Library | Album | Artist |
+| Library | Settings | Album |
 | --- | --- | --- |
-| Liked songs, recent plays and your own playlists — all on-device | Track list with artist chips, play/shuffle, save whole album to a playlist | Photo, followers, bio, popular tracks and discography |
+| Liked, playlists, recents and offline songs — all on-device | Quality, equalizer with presets, autoplay, cache size and clear | Track list with artist chips, play/shuffle, save whole album to a playlist |
 
 > Screenshots are generated from the running app; drop them in `assets/screenshots/` to show them here.
 
@@ -92,13 +97,18 @@ app/src/main/java/app/jskmusic/
 ├── JskApp.kt                  # Application + manual DI container
 ├── MainActivity.kt            # single-activity host, permission prompt, player bootstrap
 ├── data/
+│   ├── SettingsStore.kt       # SharedPreferences-backed preferences as a StateFlow
+│   ├── TrackCache.kt          # on-disk audio cache with size trimming
+│   ├── AudioDownloader.kt     # OkHttp downloader that fills TrackCache
+│   ├── SearchHistory.kt       # recent search terms
 │   ├── ApiModels.kt           # DTOs mirroring the REST API (tolerant: nullable + defaults)
 │   ├── MusicApi.kt            # OkHttp client, envelope parsing, batched stream-URL resolution
 │   ├── ApiMappers.kt          # DTO → app models (handles string/object & number/string quirks)
 │   ├── Models.kt              # Track, Album*, Playlist*, Artist*, SearchResults, UserPlaylist
 │   └── LibraryStore.kt        # on-device likes / recents / playlists (single JSON file)
 ├── playback/
-│   ├── PlaybackService.kt     # MediaSessionService + ExoPlayer
+│   ├── PlaybackService.kt     # MediaSessionService + ExoPlayer (+ DSP attach)
+│   ├── EqualizerController.kt # Android Equalizer/BassBoost on the audio session
 │   └── PlayerController.kt    # MediaController wrapper, queue resolution, StateFlow UI state
 └── ui/
     ├── JskRoot.kt             # Scaffold, bottom nav, mini-player, NavHost
@@ -115,9 +125,10 @@ so next/previous never stall on a missing URL. Session-level caching means a son
 ## Tech stack
 
 - Kotlin 2.1 · Jetpack Compose (BOM 2024.12) · Material 3 · Material icons
+- Android `Equalizer`/`BassBoost` audio effects for the DSP stack
 - AndroidX Media3 1.5 (ExoPlayer + MediaSession) for playback and system integration
 - OkHttp + kotlinx.serialization for networking
-- Coil for artwork
+- Coil for artwork (shared loader with CDN-friendly headers + disk cache)
 - Min SDK 24 (Android 7.0) · Target/compile SDK 35
 
 ## API
@@ -146,9 +157,8 @@ redistributing or monetising streamed content may violate the rights holders' te
 
 ## Roadmap ideas
 
-- Offline downloads / caching of favourite tracks
-- Synced lyrics, gapless playback and crossfade
-- Home-screen widget and Android Auto browse tree
+- Synced lyrics and gapless playback / crossfade
+- Home-screen widget and a full Android Auto browse tree
 - Optional account sync (Supabase) — off by default, since the app deliberately needs no login
 
 ## License

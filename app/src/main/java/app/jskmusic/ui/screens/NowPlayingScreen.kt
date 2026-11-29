@@ -65,6 +65,7 @@ import app.jskmusic.ui.components.CoverArt
 import app.jskmusic.ui.components.LikeButton
 import app.jskmusic.ui.components.TrackOverflow
 import app.jskmusic.ui.components.formatTime
+import app.jskmusic.ui.components.shareTrack
 import app.jskmusic.ui.theme.JskColors
 import kotlinx.coroutines.delay
 
@@ -78,6 +79,18 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+
+    // Local confirmation message (kept simple instead of wiring a SnackbarHost
+    // through the whole player).
+    val onToast: (String) -> Unit = { message -> toast = message }
+
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(1800)
+            toast = null
+        }
+    }
 
     // Local progress so the slider animates smoothly between player updates.
     var sliderPosition by remember { mutableFloatStateOf(0f) }
@@ -346,14 +359,58 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 IconAction(
                     icon = Icons.Rounded.Share,
                     contentDescription = "Share",
-                    onClick = {
-                        val text = "${track.title} — ${track.artists}"
-                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    onClick = { shareTrack(context, track) }
+                )
+                // Playback speed: 0.5x – 2x, tap to cycle.
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(JskColors.SurfaceHigh)
+                        .clickable {
+                            val next = when {
+                                state.speed < 0.99f -> 1f
+                                state.speed < 1.24f -> 1.25f
+                                state.speed < 1.49f -> 1.5f
+                                state.speed < 1.9f -> 2f
+                                else -> 0.75f
+                            }
+                            player.setSpeed(next)
+                            onToast("Speed ${next}x")
                         }
-                        context.startActivity(android.content.Intent.createChooser(intent, "Share song"))
-                    }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (state.speed == 1f) "1x" else "${state.speed}x",
+                        color = if (state.speed == 1f) JskColors.TextSecondary else JskColors.Accent,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+
+        // Lightweight confirmation pill (kept local instead of a SnackbarHost).
+        androidx.compose.animation.AnimatedVisibility(
+            visible = toast != null,
+            enter = androidx.compose.animation.fadeIn() +
+                androidx.compose.animation.slideInVertically { -it },
+            exit = androidx.compose.animation.fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 54.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(JskColors.SurfaceHighest)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    toast.orEmpty(),
+                    color = JskColors.TextPrimary,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
