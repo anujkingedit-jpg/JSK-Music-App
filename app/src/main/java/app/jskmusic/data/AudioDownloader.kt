@@ -56,20 +56,28 @@ class AudioDownloader(
         if (target.exists() && target.length() > 0) return target
 
         val request = Request.Builder().url(url).build()
-        client.newCall(request).execute().use { response ->
-            val body = response.body ?: return null
-            if (!response.isSuccessful) return null
-
-            val temp = File(target.parentFile, "${target.name}.part")
-            body.byteStream().use { input ->
-                temp.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
+        return client.newCall(request).execute().use { response ->
+            val body = response.body
+            if (!response.isSuccessful || body == null) {
+                null
+            } else {
+                val temp = File(target.parentFile, "${target.name}.part")
+                body.byteStream().use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
+                }
+                if (temp.length() <= 0) {
+                    temp.delete()
+                    null
+                } else {
+                    // Rename last so a half-finished download never looks cached.
+                    if (temp.renameTo(target)) {
+                        target
+                    } else {
+                        temp.delete()
+                        null
+                    }
+                }
             }
-            if (temp.length() <= 0) {
-                temp.delete()
-                return null
-            }
-            // Rename last so a half-finished download is never seen as cached.
-            if (temp.renameTo(target)) target else temp.apply { delete() }.let { null }
         }
     }
 

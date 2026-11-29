@@ -35,7 +35,7 @@ class SettingsStore(context: Context) {
         virtualizer = prefs.getInt(KEY_VIRTUALIZER, 0)
     )
 
-    private fun commit(block: SharedPreferencesEditor.() -> Unit) {
+    private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
         _state.value = load()
     }
@@ -63,8 +63,6 @@ class SettingsStore(context: Context) {
     fun setBassBoost(strength: Int) = commit { putInt(KEY_BASS, strength.coerceIn(0, 1000)) }
 
     fun setVirtualizer(strength: Int) = commit { putInt(KEY_VIRTUALIZER, strength.coerceIn(0, 1000)) }
-
-    private typealias SharedPreferencesEditor = android.content.SharedPreferences.Editor
 
     private companion object {
         const val KEY_QUALITY = "quality"

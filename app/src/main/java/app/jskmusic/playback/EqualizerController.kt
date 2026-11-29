@@ -34,9 +34,11 @@ class EqualizerController(private val settings: SettingsStore) {
         release()
 
         runCatching {
-            equalizer = Equalizer(0, audioSessionId).apply { enabled = settings.current.equalizerEnabled }
-            bandCount = numberOfBands.toInt().coerceAtLeast(1)
-            levelRange = bandLevelRange.let { it[0].toInt()..it[1].toInt() }
+            val eq = Equalizer(0, audioSessionId)
+            eq.enabled = settings.current.equalizerEnabled
+            equalizer = eq
+            bandCount = eq.numberOfBands.toInt().coerceAtLeast(1)
+            levelRange = eq.bandLevelRange.let { it[0].toInt()..it[1].toInt() }
             bassBoost = BassBoost(0, audioSessionId).apply {
                 enabled = settings.current.bassBoost > 0
                 setStrength(settings.current.bassBoost.toShort())
