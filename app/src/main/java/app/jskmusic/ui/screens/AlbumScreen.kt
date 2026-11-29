@@ -28,6 +28,8 @@ import app.jskmusic.ui.LocalAppContainer
 import app.jskmusic.ui.components.BackBar
 import app.jskmusic.ui.components.DetailHeader
 import app.jskmusic.ui.components.Chip
+import app.jskmusic.ui.components.TrackDownloadSlot
+import app.jskmusic.ui.components.TrackInfoSheet
 import app.jskmusic.ui.components.EmptyState
 import app.jskmusic.ui.components.TrackOverflow
 import app.jskmusic.ui.components.LikeButton
@@ -45,6 +47,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onOpenArtist: (String) -> U
 
     var album by remember { mutableStateOf<AlbumDetail?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var infoTrack by remember { mutableStateOf<app.jskmusic.data.Track?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -126,9 +129,11 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onOpenArtist: (String) -> U
                 isPlaying = playerState.isPlaying,
                 showArtwork = false,
                 onClick = { player.playTracks(current.tracks, index) },
+                onLongClick = { infoTrack = track },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LikeButton(track, library)
+                        TrackDownloadSlot(track, player)
                         TrackOverflow(track, library, player)
                     }
                 }
@@ -143,6 +148,15 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onOpenArtist: (String) -> U
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
             )
         }
+    }
+
+    infoTrack?.let { selected ->
+        TrackInfoSheet(
+            track = selected,
+            player = player,
+            library = library,
+            onDismiss = { infoTrack = null }
+        )
     }
 
     val currentAlbum = album

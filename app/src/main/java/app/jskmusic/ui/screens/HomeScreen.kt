@@ -3,7 +3,9 @@ package app.jskmusic.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,7 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +106,15 @@ fun HomeScreen(
     var refreshing by remember { mutableStateOf(!homeStore.hasContent) }
     val loading = refreshing && !failed
 
+    // Pull-to-refresh state (kept simple: NestedScroll tracks the overscroll and
+    // triggers a reload past a threshold).
+    var pullOffset by remember { mutableStateOf(0f) }
+    val pullThreshold = 180f
+    val pullRotation by animateFloatAsState(
+        targetValue = (pullOffset / pullThreshold).coerceIn(0f, 1f) * 360f,
+        label = "pullRotation"
+    )
+
     LaunchedEffect(reloadToken) {
         failed = false
         val hadContent = homeStore.hasContent
@@ -122,6 +138,39 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(
+                remember {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (available.y < 0 && pullOffset > 0) {
+                                pullOffset = (pullOffset + available.y).coerceAtLeast(0f)
+                            }
+                            return Offset.Zero
+                        }
+
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource
+                        ): Offset {
+                            if (available.y > 0) {
+                                pullOffset = (pullOffset + available.y * 0.5f)
+                                    .coerceAtMost(pullThreshold * 1.4f)
+                                if (pullOffset >= pullThreshold) {
+                                    pullOffset = 0f
+                                    reloadToken++
+                                }
+                            }
+                            return Offset.Zero
+                        }
+
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            pullOffset = 0f
+                            return Velocity.Zero
+                        }
+                    }
+                }
+            )
             .background(
                 Brush.verticalGradient(
                     colors = listOf(Color(0xFF0C3A24), Color(0xFF071A12), JskColors.Background),
@@ -130,7 +179,31 @@ fun HomeScreen(
             ),
         contentPadding = PaddingValues(bottom = 28.dp)
     ) {
-        item { HomeHeader(greeting, onOpenSearch, onOpenSettings) }
+        item {
+            HomeHeader(greeting, onOpenSearch, onOpenSettings)
+            if (pullOffset > 0f || refreshing) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .graphicsLayer { rotationZ = pullRotation }
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { (pullOffset / pullThreshold).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxSize(),
+                            color = JskColors.Accent,
+                            strokeWidth = 2.5.dp,
+                            trackColor = JskColors.SurfaceHigh
+                        )
+                    }
+                }
+            }
+        }
 
         if (loading) {
             item { SkeletonList(rows = 8, modifier = Modifier.padding(top = 16.dp)) }

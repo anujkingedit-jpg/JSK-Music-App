@@ -30,6 +30,8 @@ import app.jskmusic.ui.components.EmptyState
 import app.jskmusic.ui.components.LikeButton
 import app.jskmusic.ui.components.PlaylistSaveDialog
 import app.jskmusic.ui.components.SkeletonList
+import app.jskmusic.ui.components.TrackDownloadSlot
+import app.jskmusic.ui.components.TrackInfoSheet
 import app.jskmusic.ui.components.TrackOverflow
 import app.jskmusic.ui.components.TrackRow
 import app.jskmusic.ui.theme.JskColors
@@ -48,6 +50,7 @@ fun RemotePlaylistScreen(
 
     var playlist by remember { mutableStateOf<PlaylistDetail?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var infoTrack by remember { mutableStateOf<app.jskmusic.data.Track?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -105,9 +108,11 @@ fun RemotePlaylistScreen(
                 isPlaying = playerState.isPlaying,
                 showArtwork = true,
                 onClick = { player.playTracks(current.tracks, index) },
+                onLongClick = { infoTrack = track },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LikeButton(track, library)
+                        TrackDownloadSlot(track, player)
                         TrackOverflow(track, library, player)
                     }
                 }
@@ -122,6 +127,15 @@ fun RemotePlaylistScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
             )
         }
+    }
+
+    infoTrack?.let { selected ->
+        TrackInfoSheet(
+            track = selected,
+            player = player,
+            library = library,
+            onDismiss = { infoTrack = null }
+        )
     }
 
     val currentPlaylist = playlist
@@ -147,6 +161,7 @@ fun UserPlaylistScreen(
 
     var playlistName by remember { mutableStateOf("") }
     var tracks by remember { mutableStateOf(emptyList<app.jskmusic.data.Track>()) }
+    var infoTrack by remember { mutableStateOf<app.jskmusic.data.Track?>(null) }
 
     LaunchedEffect(playlistId) {
         library.playlist(playlistId)?.let {
@@ -195,6 +210,7 @@ fun UserPlaylistScreen(
                     isCurrent = playerState.current?.id == track.id,
                     isPlaying = playerState.isPlaying,
                     onClick = { player.playTracks(tracks, index) },
+                    onLongClick = { infoTrack = track },
                     trailing = {
                         TrackOverflow(
                             track = track,
@@ -209,5 +225,14 @@ fun UserPlaylistScreen(
                 )
             }
         }
+    }
+
+    infoTrack?.let { selected ->
+        TrackInfoSheet(
+            track = selected,
+            player = player,
+            library = library,
+            onDismiss = { infoTrack = null }
+        )
     }
 }
