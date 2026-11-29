@@ -279,24 +279,27 @@ class MusicApi(
             .distinct()
         if (missing.isEmpty()) return known
 
-        val fetched = runCatching {
-            missing.chunked(20).flatMap { chunk ->
+        val preferred = settings.current.audioQuality.key
+        val fetched: Map<String, String> = runCatching {
+            missing.chunked(20).fold(emptyMap<String, String>()) { acc, chunk ->
                 val body = get("/api/songs", mapOf("ids" to chunk.joinToString(",")))
                 val dtos = json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
-                // Some catalogs only fill `downloadUrl` on the single-song
-                // endpoint, so anything still empty gets a second, direct look.
-                val resolvedHere = dtos.mapNotNull { dto ->
-                    dto.downloadUrl.bestStream(settings.current.audioQuality.key)
-                        ?.let { dto.id to it }
-                }.toMap()
-                val stillMissing = chunk.filter { !resolvedHere.containsKey(it) }
-                val extra = stillMissing.mapNotNull { id ->
-                    fetchSong(id)?.downloadUrl
-                        ?.bestStream(settings.current.audioQuality.key)
-                        ?.let { id to it }
-                }.toMap()
-                resolvedHere + extra
-            }.toMap()
+                val resolvedHere: Map<String, String> = dtos
+                    .mapNotNull { dto: SongDto ->
+                        dto.downloadUrl.bestStream(preferred)?.let { url: String -> dto.id to url }
+                    }
+                    .toMap()
+                // Some catalog rows come back without `downloadUrl`; ask the
+                // single-song endpoint before declaring the track unplayable.
+                val stillMissing = chunk.filter { id: String -> !resolvedHere.containsKey(id) }
+                val extra: Map<String, String> = stillMissing
+                    .mapNotNull { id: String ->
+                        fetchSong(id)?.downloadUrl?.bestStream(preferred)
+                            ?.let { url: String -> id to url }
+                    }
+                    .toMap()
+                acc + resolvedHere + extra
+            }
         }.onFailure { Log.w(TAG, "resolveStreams failed", it) }.getOrDefault(emptyMap())
 
         streamLock.withLock {
