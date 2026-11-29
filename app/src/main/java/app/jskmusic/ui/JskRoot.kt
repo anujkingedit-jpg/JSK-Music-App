@@ -207,7 +207,6 @@ private fun JskRootContent(container: AppContainer) {
             }
         }
     }
-}
 
 /**
  * `route` is what we navigate to; `pattern` is the route pattern Navigation uses
@@ -388,3 +387,4 @@ private fun MiniPlayer(
             }
         }
     }
+}
