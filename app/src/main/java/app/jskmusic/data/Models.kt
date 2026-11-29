@@ -27,6 +27,7 @@ data class Track(
     val durationMs: Long get() = durationSec * 1000L
 }
 
+@Serializable
 data class AlbumSummary(
     val id: String,
     val title: String,
@@ -35,6 +36,7 @@ data class AlbumSummary(
     val year: String? = null
 )
 
+@Serializable
 data class PlaylistSummary(
     val id: String,
     val title: String,
@@ -42,6 +44,7 @@ data class PlaylistSummary(
     val imageUrl: String? = null
 )
 
+@Serializable
 data class ArtistSummary(
     val id: String,
     val title: String,
@@ -98,6 +101,7 @@ data class UserPlaylist(
 )
 
 /** One shot of editorial content for the home screen. */
+@Serializable
 data class HomeFeed(
     val trending: List<Track> = emptyList(),
     val albums: List<AlbumSummary> = emptyList(),

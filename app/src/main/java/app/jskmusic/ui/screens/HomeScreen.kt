@@ -66,6 +66,7 @@ import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.components.SectionHeader
 import app.jskmusic.ui.components.SectionSpacing
 import app.jskmusic.ui.components.SkeletonList
+import app.jskmusic.ui.components.TrackInfoSheet
 import app.jskmusic.ui.components.TrackRow
 import app.jskmusic.ui.components.pressScale
 import app.jskmusic.ui.theme.JskColors
@@ -84,27 +85,38 @@ fun HomeScreen(
     val library = container.library
     val playerState by player.state.collectAsStateWithLifecycle()
 
-    var feed by remember { mutableStateOf(HomeFeed()) }
-    var loading by remember { mutableStateOf(true) }
+    val homeStore = container.home
+    // Served from memory (or disk on cold start), so coming back from another
+    // screen paints instantly instead of refetching 16 endpoints.
+    val feed by homeStore.feed.collectAsStateWithLifecycle()
     var failed by remember { mutableStateOf(false) }
     var reloadToken by remember { mutableStateOf(0) }
     var language by remember { mutableStateOf("Hindi") }
-    var greeting by remember { mutableStateOf("") }
+    val greeting = remember { greetingForHour() }
+
+    // `refreshing` flips only when there is nothing to show yet, so a returning
+    // visit renders the cached feed immediately with no spinner at all.
+    var refreshing by remember { mutableStateOf(!homeStore.hasContent) }
+    val loading = refreshing && !failed
 
     LaunchedEffect(reloadToken) {
-        loading = true
         failed = false
-        greeting = greetingForHour()
-        runCatching { container.api.homeFeed() }
-            .onSuccess { feed = it }
-            .onFailure { failed = true }
-        loading = false
+        val hadContent = homeStore.hasContent
+        refreshing = !hadContent
+        val ok = homeStore.refreshIfStale(
+            // Initial visit / explicit retry refresh for real; revisits reuse
+            // the feed unless it is older than 15 minutes.
+            maxAgeMillis = if (reloadToken == 0) 0L else 15 * 60 * 1000L
+        )
+        if (!ok && !hadContent) failed = true
+        refreshing = false
     }
+
+    var infoTrack by remember { mutableStateOf<Track?>(null) }
 
     fun playAll(tracks: List<Track>, index: Int = 0) {
         if (tracks.isEmpty()) return
         player.playTracks(tracks, index)
-        onOpenPlayer()
     }
 
     LazyColumn(
@@ -128,7 +140,6 @@ fun HomeScreen(
             item {
                 RetryRow {
                     failed = false
-                    loading = true
                     reloadToken++
                 }
             }
@@ -247,6 +258,7 @@ fun HomeScreen(
                             isCurrent = isCurrent,
                             isPlaying = playerState.isPlaying,
                             onClick = { playAll(feed.trending, index) },
+                            onLongClick = { infoTrack = track },
                             trailing = {
                                 if (isCurrent) {
                                     PlayingBars(isPlaying = playerState.isPlaying)
@@ -403,6 +415,15 @@ fun HomeScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 26.dp)
             )
         }
+    }
+
+    infoTrack?.let { selected ->
+        TrackInfoSheet(
+            track = selected,
+            player = player,
+            library = library,
+            onDismiss = { infoTrack = null }
+        )
     }
 }
 
@@ -648,9 +669,13 @@ private fun TrackCard(track: Track, onClick: () -> Unit) {
         modifier = Modifier
             .width(132.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
     ) {
-        CoverArt(url = track.imageUrl, size = 132.dp, corner = 10.dp)
+        CoverArt(
+            url = track.imageUrl,
+            size = 132.dp,
+            corner = 10.dp,
+            modifier = Modifier.pressScale(0.93f, onClick)
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             text = track.title,

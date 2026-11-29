@@ -3,6 +3,7 @@ package app.jskmusic
 import android.app.Application
 import android.content.Context
 import app.jskmusic.data.AudioDownloader
+import app.jskmusic.data.HomeStore
 import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
 import app.jskmusic.data.SearchHistory
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
     val api: MusicApi by lazy { MusicApi(appContext.cacheDir, settings, cache) }
     val library: LibraryStore by lazy { LibraryStore(appContext) }
     val history: SearchHistory by lazy { SearchHistory(appContext) }
+    val home: HomeStore by lazy { HomeStore(appContext, api) }
     val equalizer: EqualizerController by lazy { EqualizerController(settings) }
     val player: PlayerController by lazy {
         PlayerController(appContext, api, library, settings, cache, downloader)

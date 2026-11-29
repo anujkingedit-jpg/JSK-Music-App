@@ -64,9 +64,11 @@ internal fun SongDto.toTrack(): Track {
 
     return Track(
         id = id,
-        title = (name ?: title ?: "Unknown track").trim(),
-        artists = artistNames.filter { it.isNotEmpty() }.distinct().joinToString(", "),
-        album = albumName,
+        title = (name ?: title).cleaned().ifBlank { "Unknown track" },
+        artists = TextSanitizer.clean(
+            artistNames.filter { it.isNotEmpty() }.distinct().joinToString(", ")
+        ),
+        album = albumName?.cleaned()?.takeIf { it.isNotBlank() },
         albumId = albumObj?.id?.takeIf { it.isNotBlank() },
         artistId = firstArtist?.id,
         imageUrl = image.bestImage(),
@@ -82,10 +84,10 @@ internal fun AlbumDto.toSummary(): AlbumSummary {
     val yearText = year.asText()
     return AlbumSummary(
         id = id,
-        title = (title ?: name ?: "Unknown album").trim(),
+        title = (title ?: name).cleaned().ifBlank { "Unknown album" },
         subtitle = listOfNotNull(
             artists?.primary
-                ?.joinToString(", ") { it.name?.trim() ?: "" }
+                ?.joinToString(", ") { it.name.cleaned() }
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
                 ?: artist?.trim()?.takeIf { it.isNotBlank() }
@@ -99,7 +101,7 @@ internal fun AlbumDto.toSummary(): AlbumSummary {
 
 internal fun AlbumDto.toDetail(): AlbumDetail = AlbumDetail(
     id = id,
-    title = (title ?: name ?: "Unknown album").trim(),
+    title = (title ?: name).cleaned().ifBlank { "Unknown album" },
     subtitle = listOfNotNull(
         artists?.primary
             ?.joinToString(", ") { it.name?.trim() ?: "" }
@@ -117,14 +119,14 @@ internal fun AlbumDto.toDetail(): AlbumDetail = AlbumDetail(
 
 internal fun PlaylistDto.toSummary(): PlaylistSummary = PlaylistSummary(
     id = id,
-    title = (title ?: name ?: "Playlist").trim(),
+    title = (title ?: name).cleaned().ifBlank { "Playlist" },
     subtitle = subtitleLine(),
     imageUrl = image.bestImage()
 )
 
 internal fun PlaylistDto.toDetail(): PlaylistDetail = PlaylistDetail(
     id = id,
-    title = (title ?: name ?: "Playlist").trim(),
+    title = (title ?: name).cleaned().ifBlank { "Playlist" },
     subtitle = subtitleLine(),
     imageUrl = image.bestImage(),
     trackCount = songCount ?: songs.size,
@@ -132,15 +134,15 @@ internal fun PlaylistDto.toDetail(): PlaylistDetail = PlaylistDetail(
 )
 
 private fun PlaylistDto.subtitleLine(): String =
-    description?.trim()?.takeIf { it.isNotBlank() }
+    description.cleaned().takeIf { it.isNotBlank() }
         ?: songCount?.let { "$it songs" }
         ?: "JioSaavn playlist"
 
 internal fun PlaylistCardDto.toSummary(): PlaylistSummary = PlaylistSummary(
     id = id,
-    title = (title ?: name ?: "Playlist").trim(),
-    subtitle = subtitle?.trim()?.takeIf { it.isNotBlank() }
-        ?: description?.trim()?.takeIf { it.isNotBlank() }
+    title = (title ?: name).cleaned().ifBlank { "Playlist" },
+    subtitle = subtitle.cleaned().takeIf { it.isNotBlank() }
+        ?: description.cleaned().takeIf { it.isNotBlank() }
         ?: songCount?.let { "$it songs" }
         ?: "JioSaavn playlist",
     imageUrl = image.bestImage()
@@ -148,26 +150,26 @@ internal fun PlaylistCardDto.toSummary(): PlaylistSummary = PlaylistSummary(
 
 internal fun ArtistDto.toSummary(): ArtistSummary = ArtistSummary(
     id = id,
-    title = (title ?: name ?: "Artist").trim(),
-    subtitle = description?.trim()?.takeIf { it.isNotBlank() } ?: "Artist",
+    title = (title ?: name).cleaned().ifBlank { "Artist" },
+    subtitle = description.cleaned().takeIf { it.isNotBlank() } ?: "Artist",
     imageUrl = image.bestImage()
 )
 
 internal fun ArtistDto.toDetail(): ArtistDetail = ArtistDetail(
     id = id,
-    name = (name ?: title ?: "Artist").trim(),
+    name = (name ?: title).cleaned().ifBlank { "Artist" },
     imageUrl = image.bestImage(),
     followers = followerCount ?: fanCount?.toLongOrNull() ?: 0L,
     verified = isVerified,
     bio = bio.sortedBy { it.sequence ?: 0 }
-        .joinToString("\n\n") { it.text?.trim().orEmpty() }
+        .joinToString("\n\n") { it.text.cleaned() }
         .trim(),
     topTracks = topSongs.map { it.toTrack() }
 )
 
 internal fun ResultItemDto.toSummary(): ArtistSummary = ArtistSummary(
     id = id,
-    title = (title ?: name ?: "").trim(),
-    subtitle = description?.trim().orEmpty(),
+    title = (title ?: name).cleaned(),
+    subtitle = description.cleaned(),
     imageUrl = image.bestImage()
 )

@@ -3,6 +3,8 @@ package app.jskmusic.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,16 +140,23 @@ fun TrackRow(
     isPlaying: Boolean = false,
     showArtwork: Boolean = true,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) JskColors.Accent else JskColors.TextPrimary,
         label = "titleColor"
     )
+    val interactions = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                interactionSource = interactions,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -188,11 +198,15 @@ fun TrackRow(
         if (trailing != null) {
             trailing()
         } else {
-            Text(
-                text = formatDuration(track.durationSec),
-                style = MaterialTheme.typography.labelMedium,
-                color = JskColors.TextSecondary
-            )
+            if (isCurrent) {
+                PlayingBars(isPlaying = isPlaying, modifier = Modifier.padding(end = 6.dp))
+            } else {
+                Text(
+                    text = formatDuration(track.durationSec),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = JskColors.TextSecondary
+                )
+            }
         }
     }
 }
