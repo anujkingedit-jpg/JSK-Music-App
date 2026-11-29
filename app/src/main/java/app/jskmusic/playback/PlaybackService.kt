@@ -24,7 +24,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -36,17 +36,18 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        player.repeatMode = Player.REPEAT_MODE_OFF
+        exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 
         // Attach DSP once the audio session exists, then keep it in sync with
-        // whatever the user changes in Settings.
-        player.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
-                equalizerController.attach(player.audioSessionId)
+        // whatever the user changes in Settings. `audioSessionId` is an
+        // ExoPlayer API, not part of the Player interface.
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onEvents(ignored: Player, events: Player.Events) {
+                equalizerController.attach(exoPlayer.audioSessionId)
             }
         })
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

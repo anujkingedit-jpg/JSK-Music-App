@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jskmusic.data.Track
 import app.jskmusic.ui.theme.JskColors
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -70,6 +71,7 @@ fun CoverArt(
             )
         } else {
             val context = LocalContext.current
+            val fallbackPainter = rememberVectorPainter(Icons.Rounded.MusicNote)
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(url)
@@ -82,21 +84,11 @@ fun CoverArt(
                 modifier = Modifier.fillMaxSize(),
                 // If the CDN still refuses the file, show the note instead of
                 // an empty black square.
-                error = PlaceholderIcon(iconSize),
-                fallback = PlaceholderIcon(iconSize)
+                error = fallbackPainter,
+                fallback = fallbackPainter
             )
         }
     }
-}
-
-@Composable
-private fun PlaceholderIcon(size: Dp) {
-    Icon(
-        imageVector = Icons.Rounded.MusicNote,
-        contentDescription = null,
-        tint = JskColors.TextSecondary,
-        modifier = Modifier.size(size)
-    )
 }
 
 @Composable

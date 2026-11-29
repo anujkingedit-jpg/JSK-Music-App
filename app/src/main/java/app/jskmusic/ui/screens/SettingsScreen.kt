@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -145,10 +147,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                         color = JskColors.TextSecondary
                     )
                     Spacer(Modifier.height(6.dp))
-                    androidx.compose.foundation.lazy.LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        androidx.compose.foundation.lazy.items(EqPreset.entries.toList()) { preset ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(EqPreset.entries.toList()) { preset ->
                             Chip(
                                 label = preset.label,
                                 selected = state.equalizerPreset == preset.name

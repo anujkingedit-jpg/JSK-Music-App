@@ -32,6 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Tune
@@ -622,11 +625,7 @@ private fun SearchMiniPlayer(
             }
             Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = if (isPlaying) {
-                    androidx.compose.material.icons.Icons.Rounded.Pause
-                } else {
-                    androidx.compose.material.icons.Icons.Rounded.PlayArrow
-                },
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 tint = JskColors.TextPrimary,
                 modifier = Modifier
@@ -636,7 +635,7 @@ private fun SearchMiniPlayer(
                     .padding(3.dp)
             )
             Icon(
-                androidx.compose.material.icons.Icons.Rounded.SkipNext,
+                Icons.Rounded.SkipNext,
                 contentDescription = "Next",
                 tint = JskColors.TextPrimary,
                 modifier = Modifier
