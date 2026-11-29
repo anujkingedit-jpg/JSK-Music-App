@@ -64,9 +64,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.jskmusic.AppContainer
+import app.jskmusic.data.CrashLog
 import app.jskmusic.data.Track
 import app.jskmusic.playback.PlayerController
 import app.jskmusic.ui.components.CoverArt
+import app.jskmusic.ui.components.CrashReportDialog
 import app.jskmusic.ui.components.PlayingBars
 import app.jskmusic.ui.theme.JskColors
 import app.jskmusic.ui.screens.AlbumScreen
@@ -85,6 +87,10 @@ fun JskRoot(container: AppContainer) {
         val navController = rememberNavController()
         val player = container.player
         val playerState by player.state.collectAsStateWithLifecycle()
+        // Surface a crash from the previous run, once, with the real stack trace.
+        var crashReport by remember {
+            mutableStateOf(if (CrashLog.hasCrash()) CrashLog.read() else null)
+        }
 
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route
@@ -188,6 +194,10 @@ fun JskRoot(container: AppContainer) {
                         SettingsScreen(onBack = { navController.popBackStack() })
                     }
                 }
+            }
+
+            crashReport?.let { report ->
+                CrashReportDialog(report = report, onDismiss = { crashReport = null })
             }
         }
     }

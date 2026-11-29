@@ -55,12 +55,49 @@ class PlayerController(
     @Volatile private var currentIndex: Int = -1
     @Volatile private var playbackSpeed: Float = 1f
 
+    /** Incremented on every user-initiated play; stale jobs check it and bail. */
+    @Volatile private var playToken: Int = 0
+
     private var resolveJob: Job? = null
     private var sleepJob: Job? = null
     private var radioJob: Job? = null
 
     /** Every song id heard this session — radio never repeats these. */
     private val heardIds = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+    /**
+     * ExoPlayer reports a fatal playback failure through the listener. If nothing
+     * handles it the player parks in STATE_IDLE and the UI shows a dead spinner,
+     * which reads as a crash. Surface it and fall back to the next playable item.
+     */
+    private val errorListener = object : Player.Listener {
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            Log.w(TAG, "Playback failed: ${error.errorCodeName}", error)
+            val c = controller
+            if (c == null) {
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = "This song could not be played. Try another one."
+                )
+                return
+            }
+            _state.value = _state.value.copy(
+                isLoading = false,
+                error = "This song could not be played. Trial another track."
+            )
+            // Silently skip to a song that might work, but never loop forever.
+            runCatching {
+                if (c.currentMediaItemIndex < c.mediaItemCount - 1) {
+                    c.seekToNextMediaItem()
+                    c.prepare()
+                }
+            }
+        }
+
+        override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
+            if (error == null) _state.value = _state.value.copy(error = null)
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -85,6 +122,7 @@ class PlayerController(
             runCatching { future.get() }.onSuccess { mediaController ->
                 controller = mediaController
                 mediaController.addListener(listener)
+                mediaController.addListener(errorListener)
                 syncState(mediaController)
             }.onFailure { Log.e(TAG, "Controller connection failed", it) }
             building = false
@@ -95,6 +133,7 @@ class PlayerController(
         resolveJob?.cancel()
         sleepJob?.cancel()
         controller?.removeListener(listener)
+        controller?.removeListener(errorListener)
         controller?.release()
         controller = null
     }
@@ -108,6 +147,7 @@ class PlayerController(
         heardIds.clear()
         heardIds.addAll(tracks.map { it.id })
         radioJob?.cancel()
+        radioJob = null
 
         val c = controller
         if (c == null) {
@@ -191,12 +231,17 @@ class PlayerController(
 
     /** Appends a song to the end of the active queue. */
     fun addToQueue(track: Track) {
+        val c = controller
+        if (c == null || c.mediaItemCount == 0) {
+            // Nothing playing yet: "add to queue" should just start the song.
+            play(track)
+            return
+        }
         queuedTracks = queuedTracks + track
+        tracksById[track.id] = track
         _state.value = _state.value.copy(queue = queuedTracks)
-        val c = controller ?: return
         scope.launch {
             val url = withContext(Dispatchers.IO) { api.resolveStream(track) } ?: return@launch
-            tracksById[track.id] = track
             runCatching { c.addMediaItem(buildMediaItem(track, url)) }
         }
     }
@@ -204,15 +249,19 @@ class PlayerController(
     /** Queues a song to play right after the current one. */
     fun playNextInQueue(track: Track) {
         val c = controller ?: return
+        if (c.mediaItemCount == 0) {
+            play(track)
+            return
+        }
         val insertAt = (c.currentMediaItemIndex + 1).coerceAtLeast(0)
         queuedTracks = queuedTracks.toMutableList().apply {
             val index = (currentIndex + 1).coerceIn(0, size)
             add(index, track)
         }
+        tracksById[track.id] = track
         _state.value = _state.value.copy(queue = queuedTracks)
         scope.launch {
             val url = withContext(Dispatchers.IO) { api.resolveStream(track) } ?: return@launch
-            tracksById[track.id] = track
             runCatching { c.addMediaItem(insertAt, buildMediaItem(track, url)) }
         }
     }
@@ -229,38 +278,80 @@ class PlayerController(
      * flowing. This is the endless-play feature other apps gate behind premium.
      */
     fun startRadio(seed: Track) {
-        playTracks(listOf(seed), 0)
+        // Radio used to seed the player and then immediately rebuild it a second
+        // time when the picks arrived. That double swap is what made the app fall
+        // over on a cold start. Now the seed is shown instantly, and the player
+        // gets exactly one queue once the picks are resolved.
+        val token = ++playToken
+        resolveJob?.cancel()
         radioJob?.cancel()
-        radioJob = scope.launch {
-            val picks = withContext(Dispatchers.IO) { api.radio(seed.id, setOf(seed.id), 20) }
-            if (picks.isEmpty()) return@launch
-            val urls = withContext(Dispatchers.IO) { api.resolveStreams(picks) }
-            queuedTracks = listOf(seed) + picks.filter { urls.containsKey(it.id) }
-            picks.forEach { track ->
-                urls[track.id]?.let { url ->
-                    tracksById[track.id] = track
-                    heardIds.add(track.id)
-                    downloader.prefetch(track, url)
-                }
+        radioJob = null
+
+        queuedTracks = listOf(seed)
+        currentIndex = 0
+        heardIds.clear()
+        heardIds.add(seed.id)
+        _state.value = _state.value.copy(
+            current = seed,
+            currentIndex = 0,
+            queue = listOf(seed),
+            isPlaying = false,
+            isLoading = true,
+            shuffle = false,
+            error = null,
+            radioActive = true
+        )
+
+        resolveJob = scope.launch {
+            val (seedUrl, picks, urls) = withContext(Dispatchers.IO) {
+                val seedUrl = api.resolveStream(seed)
+                val picks = api.radio(seed.id, setOf(seed.id), 20)
+                Triple(seedUrl, picks, api.resolveStreams(picks))
             }
-            controller?.let { c ->
+            if (token != playToken) return@launch
+
+            val playable = picks.mapNotNull { track -> urls[track.id]?.let { track to it } }
+            if (seedUrl == null && playable.isEmpty()) {
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = "Radio is unavailable right now. Check your connection.",
+                    radioActive = false
+                )
+                return@launch
+            }
+
+            playable.forEach { (track, url) ->
+                tracksById[track.id] = track
+                heardIds.add(track.id)
+                downloader.prefetch(track, url)
+            }
+
+            val queue = listOf(seed) + playable.map { it.first }
+            queuedTracks = queue
+            _state.value = _state.value.copy(queue = queue, radioActive = true)
+
+            val c = controller ?: awaitController()
+            if (c == null || token != playToken) return@launch
+
+            runCatching {
+                if (c.isPlaying) c.pause()
                 c.clearMediaItems()
-                val items = listOfNotNull(
-                    urls[seed.id]?.let { buildMediaItem(seed, it) } ?: seed.streamUrl?.let {
-                        buildMediaItem(seed, it)
-                    }
-                ) + picks.mapNotNull { track ->
-                    urls[track.id]?.let { buildMediaItem(track, it) }
-                }
-                if (items.isNotEmpty()) {
-                    c.addMediaItems(items)
-                    c.prepare()
-                    c.seekTo(0, 0)
-                    c.playWhenReady = true
-                    c.setPlaybackSpeed(playbackSpeed)
-                }
+                val items = listOfNotNull(seedUrl?.let { buildMediaItem(seed, it) }) +
+                    playable.map { (track, url) -> buildMediaItem(track, url) }
+                c.addMediaItems(items)
+                c.prepare()
+                c.seekTo(0, 0)
+                c.setPlaybackSpeed(playbackSpeed)
+                c.playWhenReady = true
+                library.addRecent(seed)
+                syncState(c)
+            }.onFailure {
+                Log.w(TAG, "Radio start failed", it)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = "Radio could not start. Please try again."
+                )
             }
-            _state.value = _state.value.copy(queue = queuedTracks, currentIndex = 0, current = seed)
         }
     }
 
@@ -302,11 +393,14 @@ class PlayerController(
         val remaining = c.mediaItemCount - c.currentMediaItemIndex
         if (remaining > 3) return
 
+        val token = playToken
         radioJob = scope.launch {
             val suggestion = withContext(Dispatchers.IO) {
                 api.radio(seed.id, heardIds)
             }
-            if (suggestion.isEmpty()) return@launch
+            // If the user started another album/radio meanwhile, drop these picks
+            // instead of appending them to an unrelated queue.
+            if (suggestion.isEmpty() || token != playToken) return@launch
 
             val urls = withContext(Dispatchers.IO) { api.resolveStreams(suggestion) }
             suggestion.forEach { track ->
@@ -353,10 +447,14 @@ class PlayerController(
             queue = snapshot,
             error = null
         )
+        val token = ++playToken
 
         resolveJob?.cancel()
         resolveJob = scope.launch {
             val urls = withContext(Dispatchers.IO) { api.resolveStreams(snapshot) }
+            // A newer play request may have landed while we were resolving; if so
+            // this queue is stale and must not touch the player.
+            if (token != playToken) return@launch
             val playable = snapshot.mapNotNull { track -> urls[track.id]?.let { track to it } }
             if (playable.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -376,6 +474,9 @@ class PlayerController(
                 .coerceAtLeast(0)
 
             runCatching {
+                // Pause first: clearing a queue mid-playback makes some devices
+                // throw inside the audio pipeline.
+                if (c.isPlaying) c.pause()
                 c.clearMediaItems()
                 c.addMediaItems(playable.map { (track, url) -> buildMediaItem(track, url) })
                 c.prepare()
@@ -394,6 +495,11 @@ class PlayerController(
     }
 
     private fun syncState(c: Player) {
+        runCatching { syncStateUnsafe(c) }
+            .onFailure { Log.w(TAG, "State sync skipped", it) }
+    }
+
+    private fun syncStateUnsafe(c: Player) {
         // Mirror the player's own item list so the queue sheet never drifts.
         val items = (0 until c.mediaItemCount).mapNotNull { i ->
             tracksById[c.getMediaItemAt(i).mediaId]
@@ -402,7 +508,13 @@ class PlayerController(
 
         val index = c.currentMediaItemIndex
         if (index >= 0) currentIndex = index
-        val current = items.getOrNull(index) ?: queuedTracks.getOrNull(currentIndex)
+        // `items` can legitimately be shorter than the player's list when ExoPlayer
+        // reports an item before we have mapped its id; never fall back to null
+        // over an existing track, and never let the index escape the list.
+        val safeQueuedIndex = currentIndex.coerceIn(0, queuedTracks.lastIndex.coerceAtLeast(0))
+        val current = items.getOrNull(index)
+            ?: queuedTracks.getOrNull(safeQueuedIndex)
+            ?: _state.value.current
 
         _state.value = _state.value.copy(
             queue = items.ifEmpty { queuedTracks },

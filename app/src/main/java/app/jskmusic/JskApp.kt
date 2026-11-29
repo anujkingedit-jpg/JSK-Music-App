@@ -42,6 +42,8 @@ class JskApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First thing, so even an early failure is captured for bug reports.
+        app.jskmusic.data.CrashLog.install(this)
         container = AppContainer(this)
     }
 }

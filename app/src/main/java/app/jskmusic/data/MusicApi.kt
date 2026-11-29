@@ -194,6 +194,25 @@ class MusicApi(
         )
     }
 
+    /**
+     * One song with its download URLs. `/api/songs?ids=` is a batch endpoint and
+     * has been seen returning rows without `downloadUrl`; `/api/songs/{id}`
+     * always carries them, so fall back to it rather than failing to play.
+     */
+    private suspend fun fetchSong(id: String): SongDto? {
+        val batch = runCatching {
+            val body = get("/api/songs", mapOf("ids" to id))
+            json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
+                .firstOrNull { it.id == id }
+        }.getOrNull()
+        if (batch?.downloadUrl?.isNotEmpty() == true) return batch
+
+        return runCatching {
+            val body = get("/api/songs/$id")
+            json.decodeFromString<Envelope<SongDto>>(body).data
+        }.getOrNull() ?: batch
+    }
+
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
@@ -240,12 +259,8 @@ class MusicApi(
         }
 
         val resolved = runCatching {
-            val body = get("/api/songs", mapOf("ids" to track.id))
-            json.decodeFromString<Envelope<List<SongDto>>>(body)
-                .data.orEmpty()
-                .firstOrNull { it.id == track.id }
-                ?.downloadUrl
-                ?.bestStream(settings.current.audioQuality.key)
+            val dto = fetchSong(track.id)
+            dto?.downloadUrl?.bestStream(settings.current.audioQuality.key)
         }.onFailure { Log.w(TAG, "resolveStream failed for ${track.id}", it) }.getOrNull()
 
         streamLock.withLock { streamCache[track.id] = resolved }
@@ -267,11 +282,20 @@ class MusicApi(
         val fetched = runCatching {
             missing.chunked(20).flatMap { chunk ->
                 val body = get("/api/songs", mapOf("ids" to chunk.joinToString(",")))
-                json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
-                    .mapNotNull { dto ->
-                        dto.downloadUrl.bestStream(settings.current.audioQuality.key)
-                            ?.let { dto.id to it }
-                    }
+                val dtos = json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
+                // Some catalogs only fill `downloadUrl` on the single-song
+                // endpoint, so anything still empty gets a second, direct look.
+                val resolvedHere = dtos.mapNotNull { dto ->
+                    dto.downloadUrl.bestStream(settings.current.audioQuality.key)
+                        ?.let { dto.id to it }
+                }.toMap()
+                val stillMissing = chunk.filter { !resolvedHere.containsKey(it) }
+                val extra = stillMissing.mapNotNull { id ->
+                    fetchSong(id)?.downloadUrl
+                        ?.bestStream(settings.current.audioQuality.key)
+                        ?.let { id to it }
+                }.toMap()
+                resolvedHere + extra
             }.toMap()
         }.onFailure { Log.w(TAG, "resolveStreams failed", it) }.getOrDefault(emptyMap())
 
@@ -313,5 +337,13 @@ class MusicApi(
         )
     }
 }
+
+/**
+ * The CDN occasionally hands back `http://` links. Cleartext is disabled in the
+ * manifest, so such a URL fails deep inside the player with an opaque error;
+ * upgrading to https here makes those songs simply work.
+ */
+internal fun String.asPlayableUrl(): String =
+    if (startsWith("http://")) "https://" + removePrefix("http://") else this
 
 class ApiException(val code: Int, message: String) : Exception(message)

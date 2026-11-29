@@ -241,11 +241,12 @@ fun HomeScreen(
         }
 
         // ---------------------------------------------------- hero shuffle
-        if (feed.trending.isNotEmpty()) {
+        val heroTrack = feed.trending.firstOrNull()
+        if (heroTrack != null) {
             item {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     ShuffleHero(
-                        track = feed.trending.first(),
+                        track = heroTrack,
                         isPlaying = playerState.isPlaying,
                         onPlay = { playAll(feed.trending.shuffled()) }
                     )

@@ -19,9 +19,9 @@ internal fun List<DownloadUrlDto>.bestStream(preferred: String = "320kbps"): Str
     val all = listOf("320kbps", "160kbps", "96kbps", "48kbps", "12kbps")
     val start = all.indexOf(preferred).let { if (it < 0) 0 else it }
     for (q in all.drop(start) + all.take(start)) {
-        this.firstOrNull { it.quality == q && !it.url.isNullOrBlank() }?.let { return it.url }
+        this.firstOrNull { it.quality == q && !it.url.isNullOrBlank() }?.let { return it.url?.asPlayableUrl() }
     }
-    return this.lastOrNull { !it.url.isNullOrBlank() }?.url
+    return this.lastOrNull { !it.url.isNullOrBlank() }?.url?.asPlayableUrl()
 }
 
 /** The API sends some numbers as strings and vice versa, so read loosely. */

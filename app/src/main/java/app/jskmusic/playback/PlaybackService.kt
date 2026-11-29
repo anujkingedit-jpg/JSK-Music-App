@@ -1,6 +1,7 @@
 package app.jskmusic.playback
 
 import android.content.Intent
+import android.util.Log
 import app.jskmusic.JskApp
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -43,11 +44,15 @@ class PlaybackService : MediaSessionService() {
         // ExoPlayer API, not part of the Player interface.
         exoPlayer.addListener(object : Player.Listener {
             override fun onEvents(ignored: Player, events: Player.Events) {
-                equalizerController.attach(exoPlayer.audioSessionId)
+                runCatching { equalizerController.attach(exoPlayer.audioSessionId) }
             }
         })
 
-        mediaSession = MediaSession.Builder(this, exoPlayer).build()
+        // A device that refuses the session (rare DSP/session conflicts) must not
+        // take the whole process down; playback simply stays unavailable.
+        mediaSession = runCatching {
+            MediaSession.Builder(this, exoPlayer).build()
+        }.onFailure { Log.e("PlaybackService", "MediaSession creation failed", it) }.getOrNull()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

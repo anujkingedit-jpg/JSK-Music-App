@@ -1,6 +1,10 @@
 package app.jskmusic.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -46,11 +51,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.jskmusic.BuildConfig
+import app.jskmusic.ui.components.copyToClipboard
+import app.jskmusic.data.CrashLog
 import app.jskmusic.data.AudioQuality
 import app.jskmusic.data.EqPreset
 import app.jskmusic.ui.LocalAppContainer
@@ -70,6 +78,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val cachedIds by cache.cachedIds.collectAsStateWithLifecycle()
     val downloading by cache.downloading.collectAsStateWithLifecycle()
     val cacheSize by cache.sizeBytes.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -266,6 +275,43 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        // ------------------------------------------------------ diagnostics
+        if (CrashLog.hasCrash()) {
+            item {
+                SettingsSection(title = "Last crash report", icon = Icons.Rounded.BugReport) {
+                    Text(
+                        "Captured on this device. Share it and the bug can be fixed properly.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JskColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(JskColors.SurfaceHigh)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = CrashLog.read(),
+                            color = JskColors.TextSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { copyToClipboard(context, CrashLog.read(), "JSK Music crash report") }) {
+                        Text("Copy", color = JskColors.Accent)
+                    }
+                    TextButton(onClick = { CrashLog.clear() }) {
+                        Text("Clear", color = JskColors.TextSecondary)
+                    }
+                }
+            }
+        }
+
         // ------------------------------------------------------ about
         item {
             SettingsSection(title = "About", icon = Icons.Rounded.LibraryMusic) {
@@ -273,6 +319,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 StatRow("Catalogue", "JioSaavn")
                 StatRow("Login required", "No")
                 StatRow("Premium tier", "There isn't one")
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = { copyToClipboard(context, CrashLog.diagnostics(context), "JSK Music diagnostics") }) {
+                    Text("Copy device diagnostics", color = JskColors.Accent)
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
