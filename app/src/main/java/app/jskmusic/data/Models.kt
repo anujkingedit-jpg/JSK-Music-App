@@ -1,0 +1,112 @@
+package app.jskmusic.data
+
+import kotlinx.serialization.Serializable
+
+/**
+ * App-level models. These are what the UI and the player work with, and they
+ * are serializable so they can be persisted locally (liked songs, playlists,
+ * recently played).
+ */
+
+@Serializable
+data class Track(
+    val id: String,
+    val title: String,
+    val artists: String = "",
+    val album: String? = null,
+    val albumId: String? = null,
+    val artistId: String? = null,
+    val imageUrl: String? = null,
+    val durationSec: Int = 0,
+    val language: String? = null,
+    val year: String? = null,
+    val streamUrl: String? = null,
+    /** Canonical JioSaavn page, used for sharing. */
+    val shareUrl: String? = null
+) {
+    val durationMs: Long get() = durationSec * 1000L
+}
+
+@Serializable
+data class AlbumSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val year: String? = null
+)
+
+@Serializable
+data class PlaylistSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null
+)
+
+@Serializable
+data class ArtistSummary(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null
+)
+
+data class AlbumDetail(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val year: String? = null,
+    val trackCount: Int = 0,
+    val tracks: List<Track> = emptyList()
+)
+
+data class PlaylistDetail(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String? = null,
+    val trackCount: Int = 0,
+    val tracks: List<Track> = emptyList()
+)
+
+data class ArtistDetail(
+    val id: String,
+    val name: String,
+    val imageUrl: String? = null,
+    val followers: Long = 0,
+    val verified: Boolean = false,
+    val bio: String = "",
+    val topTracks: List<Track> = emptyList()
+)
+
+data class SearchResults(
+    val top: List<ArtistSummary> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+    val albums: List<AlbumSummary> = emptyList(),
+    val artists: List<ArtistSummary> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList()
+) {
+    val isEmpty: Boolean
+        get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+}
+
+@Serializable
+data class UserPlaylist(
+    val id: String,
+    val name: String,
+    val tracks: List<Track> = emptyList(),
+    val createdAt: Long = 0L
+)
+
+/** One shot of editorial content for the home screen. */
+@Serializable
+data class HomeFeed(
+    val trending: List<Track> = emptyList(),
+    val albums: List<AlbumSummary> = emptyList(),
+    val artists: List<ArtistSummary> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList(),
+    val shelves: Map<String, List<Track>> = emptyMap(),
+    val languages: Map<String, List<Track>> = emptyMap()
+)

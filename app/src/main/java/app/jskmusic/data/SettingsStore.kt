@@ -1,0 +1,112 @@
+package app.jskmusic.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * User preferences. Backed by SharedPreferences so they survive restarts, and
+ * exposed as a StateFlow so the playback engine, the cache and the UI all read
+ * the same values.
+ */
+class SettingsStore(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("jsk_settings", Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<AppSettings> = _state.asStateFlow()
+
+    val current: AppSettings get() = _state.value
+
+    private fun load(): AppSettings = AppSettings(
+        audioQuality = AudioQuality.fromKey(prefs.getString(KEY_QUALITY, null)),
+        autoplayRadio = prefs.getBoolean(KEY_AUTOPLAY, true),
+        offlineCache = prefs.getBoolean(KEY_OFFLINE, true),
+        cacheLimitMb = prefs.getInt(KEY_CACHE_LIMIT, 300),
+        equalizerEnabled = prefs.getBoolean(KEY_EQ_ON, false),
+        equalizerPreset = prefs.getString(KEY_EQ_PRESET, EqPreset.FLAT.name) ?: EqPreset.FLAT.name,
+        equalizerBands = prefs.getString(KEY_EQ_BANDS, null)
+            ?.split(",")
+            ?.mapNotNull { it.toIntOrNull() }
+            ?: EqPreset.FLAT.gains,
+        bassBoost = prefs.getInt(KEY_BASS, 0),
+    )
+
+    private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(block).apply()
+        _state.value = load()
+    }
+
+    fun setQuality(quality: AudioQuality) = commit { putString(KEY_QUALITY, quality.key) }
+
+    fun setAutoplayRadio(enabled: Boolean) = commit { putBoolean(KEY_AUTOPLAY, enabled) }
+
+    fun setOfflineCache(enabled: Boolean) = commit { putBoolean(KEY_OFFLINE, enabled) }
+
+    fun setCacheLimitMb(mb: Int) = commit { putInt(KEY_CACHE_LIMIT, mb) }
+
+    fun setEqualizerEnabled(enabled: Boolean) = commit { putBoolean(KEY_EQ_ON, enabled) }
+
+    fun setEqualizerPreset(preset: EqPreset) = commit {
+        putString(KEY_EQ_PRESET, preset.name)
+        putString(KEY_EQ_BANDS, preset.gains.joinToString(","))
+    }
+
+    fun setEqualizerBands(gains: List<Int>) = commit {
+        putString(KEY_EQ_BANDS, gains.joinToString(","))
+        putString(KEY_EQ_PRESET, if (gains == EqPreset.FLAT.gains) EqPreset.FLAT.name else "CUSTOM")
+    }
+
+    fun setBassBoost(strength: Int) = commit { putInt(KEY_BASS, strength.coerceIn(0, 1000)) }
+
+    private companion object {
+        const val KEY_QUALITY = "quality"
+        const val KEY_AUTOPLAY = "autoplay"
+        const val KEY_OFFLINE = "offline"
+        const val KEY_CACHE_LIMIT = "cache_limit"
+        const val KEY_EQ_ON = "eq_on"
+        const val KEY_EQ_PRESET = "eq_preset"
+        const val KEY_EQ_BANDS = "eq_bands"
+        const val KEY_BASS = "bass_boost"
+    }
+}
+
+data class AppSettings(
+    val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val autoplayRadio: Boolean = true,
+    val offlineCache: Boolean = true,
+    val cacheLimitMb: Int = 300,
+    val equalizerEnabled: Boolean = false,
+    val equalizerPreset: String = EqPreset.FLAT.name,
+    val equalizerBands: List<Int> = EqPreset.FLAT.gains,
+    val bassBoost: Int = 0,
+)
+
+/** Stream bitrates offered by the API. */
+enum class AudioQuality(val key: String, val label: String) {
+    LOW("96kbps", "Low · 96 kbps"),
+    MEDIUM("160kbps", "Medium · 160 kbps"),
+    HIGH("320kbps", "High · 320 kbps");
+
+    companion object {
+        fun fromKey(key: String?): AudioQuality = entries.firstOrNull { it.key == key } ?: HIGH
+    }
+}
+
+/** Five-band presets matching Android's built-in equalizer layout. */
+enum class EqPreset(val label: String, val gains: List<Int>) {
+    FLAT("Flat", listOf(0, 0, 0, 0, 0)),
+    ACOUSTIC("Acoustic", listOf(300, 200, 0, 150, 250)),
+    BASS_BOOST("Bass boost", listOf(600, 400, 100, 0, 0)),
+    CLUB("Club", listOf(300, 150, 0, 150, 300)),
+    DANCE("Dance", listOf(500, 250, 0, 250, 500)),
+    TREBLE("Treble", listOf(0, 100, 200, 400, 600)),
+    VOCAL("Vocal", listOf(200, 150, 100, 250, 400)),
+    LOUDNESS("Loudness", listOf(600, 200, 0, -100, -200));
+
+    companion object {
+        fun byName(name: String?): EqPreset? = entries.firstOrNull { it.name == name }
+    }
+}
