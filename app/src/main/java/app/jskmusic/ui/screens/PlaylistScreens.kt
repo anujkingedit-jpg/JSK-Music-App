@@ -103,6 +103,7 @@ fun RemotePlaylistScreen(
 
         itemsIndexed(current.tracks) { index, track ->
             TrackRow(
+                modifier = Modifier.animateItem(),
                 track = track,
                 isCurrent = playerState.current?.id == track.id,
                 isPlaying = playerState.isPlaying,
@@ -206,6 +207,7 @@ fun UserPlaylistScreen(
         } else {
             itemsIndexed(tracks) { index, track ->
                 TrackRow(
+                    modifier = Modifier.animateItem(),
                     track = track,
                     isCurrent = playerState.current?.id == track.id,
                     isPlaying = playerState.isPlaying,

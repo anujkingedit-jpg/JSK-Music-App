@@ -102,7 +102,6 @@ fun TrackOverflow(
     val cache = LocalAppContainer.current.cache
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showNewPlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -145,6 +144,20 @@ fun TrackOverflow(
                 expanded = false
                 player.addToQueue(track)
                 onToast("Added to queue")
+            }
+            MenuEntry(
+                icon = if (track.id in cache.cachedIds.value) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                label = if (track.id in cache.cachedIds.value) "Saved offline" else "Download for offline"
+            ) {
+                expanded = false
+                if (track.id in cache.cachedIds.value) {
+                    onToast("Already saved for offline")
+                } else {
+                    scope.launch {
+                        val ok = player.download(track)
+                        onToast(if (ok) "Downloaded for offline" else "Download failed — check connection")
+                    }
+                }
             }
             MenuEntry(Icons.Rounded.Radio, "Start song radio") {
                 expanded = false

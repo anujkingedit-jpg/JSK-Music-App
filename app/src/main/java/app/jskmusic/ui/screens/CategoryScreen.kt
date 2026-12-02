@@ -164,6 +164,7 @@ fun CategoryScreen(
         itemsIndexed(tracks, key = { _, item -> item.id }) { index, track ->
             val isCurrent = playerState.current?.id == track.id
             TrackRow(
+                modifier = Modifier.animateItem(),
                 track = track,
                 isCurrent = isCurrent,
                 isPlaying = playerState.isPlaying,

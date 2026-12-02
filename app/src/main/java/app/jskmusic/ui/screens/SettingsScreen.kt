@@ -231,10 +231,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         // ------------------------------------------------------ offline
         item {
             SettingsSection(title = "Offline & storage", icon = Icons.Rounded.DownloadDone) {
+                // Downloads are manual by default: you tap the arrow on a song (or
+                // its ⋮ menu) and nothing else is saved behind your back. This
+                // switch is the opt-in for the old auto-saving behaviour.
                 SettingsToggle(
-                    title = "Cache songs as you play",
-                    subtitle = "Each song you hear is saved once, so it plays instantly next time " +
-                        "and keeps working without a connection",
+                    title = "Auto-save songs while playing",
+                    subtitle = "Off by default. When off, only songs you download yourself " +
+                        "are saved — nothing is stored in the background.",
                     checked = state.offlineCache,
                     onCheckedChange = { settings.setOfflineCache(it) }
                 )

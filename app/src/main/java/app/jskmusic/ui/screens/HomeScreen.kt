@@ -3,6 +3,10 @@ package app.jskmusic.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -333,6 +337,7 @@ fun HomeScreen(
                     feed.trending.take(8).forEachIndexed { index, track ->
                         val isCurrent = playerState.current?.id == track.id
                         TrackRow(
+                            modifier = Modifier.animateItem(),
                             track = track,
                             isCurrent = isCurrent,
                             isPlaying = playerState.isPlaying,
@@ -651,7 +656,24 @@ private fun ShuffleHero(track: Track, isPlaying: Boolean, onPlay: () -> Unit) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArt(url = track.imageUrl, size = 64.dp, corner = 10.dp)
+        // Gentle "breathing" on the artwork while audio is running, so the hero
+        // visibly reacts to playback instead of sitting still.
+        val breathe = rememberInfiniteTransition(label = "heroBreathe")
+        val scale by breathe.animateFloat(
+            initialValue = 1f,
+            targetValue = if (isPlaying) 1.06f else 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "heroScale"
+        )
+        CoverArt(
+            url = track.imageUrl,
+            size = 64.dp,
+            corner = 10.dp,
+            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
