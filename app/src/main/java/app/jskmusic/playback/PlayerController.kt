@@ -83,7 +83,10 @@ class PlayerController(
             // is what made "next" appear to hang. Skip it once, then give up.
             if (!skippedAfterError) {
                 skippedAfterError = true
-                runCatching { c.skipToNextItem() }
+                runCatching {
+                    val next = c.currentMediaItemIndex + 1
+                    if (next < c.mediaItemCount) c.seekTo(next, 0) else c.seekTo(0, 0)
+                }
                 return
             }
 

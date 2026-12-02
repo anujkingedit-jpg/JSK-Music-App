@@ -230,8 +230,8 @@ class MusicApi(
      */
     suspend fun categoryTracks(title: String, page: Int): List<Track> {
         val shelf = SHELF_QUERIES.firstOrNull { it.title.equals(title, ignoreCase = true) }
-        // Third page onwards walks to a different query in the shelf's pool, so a
-        // category has genuinely fresh songs deeper in, not just more of the same.
+        // Later pages walk to a different query in the shelf's pool, so a category
+        // has genuinely fresh songs deeper in rather than the same ten again.
         val query = shelf?.queryForPage(page) ?: title.lowercase()
         val fetched = runCatching { searchSongs(query, page = page, limit = 30) }
             .getOrDefault(emptyList())
@@ -241,15 +241,34 @@ class MusicApi(
 
     /** Language tab as a paged screen. */
     suspend fun languageTracks(language: String, page: Int): List<Track> {
-        val queries = LANGUAGE_QUERIES.entries
-            .firstOrNull { it.key.equals(language, ignoreCase = true) }
-            ?.value
+        val queries = LANGUAGE_QUERIES
+            .firstOrNull { (name, _) -> name.equals(language, ignoreCase = true) }
+            ?.second
             ?: listOf(language.lowercase())
         // Rotate the query as pages advance instead of re-requesting the same one.
-        val query = queries[page % queries.size]
+        val query = queries[page.mod(queries.size)]
         return runCatching { searchSongs(query, page = page, limit = 30) }
             .getOrDefault(emptyList())
             .distinctBy { it.id }
+    }
+
+    /**
+     * One song with its download URLs. `/api/songs?ids=` is a batch endpoint and
+     * has been seen returning rows without `downloadUrl`; `/api/songs/{id}` always
+     * carries them, so fall back to it rather than failing to play.
+     */
+    private suspend fun fetchSong(id: String): SongDto? {
+        val batch = runCatching {
+            val body = get("/api/songs", mapOf("ids" to id))
+            json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
+                .firstOrNull { it.id == id }
+        }.getOrNull()
+        if (batch?.downloadUrl?.isNotEmpty() == true) return batch
+
+        return runCatching {
+            val body = get("/api/songs/$id")
+            json.decodeFromString<Envelope<SongDto>>(body).data
+        }.getOrNull() ?: batch
     }
 
     suspend fun song(id: String): Track? {
