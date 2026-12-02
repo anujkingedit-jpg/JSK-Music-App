@@ -20,7 +20,10 @@ class EqualizerController(private val settings: SettingsStore) {
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
-    private var attachedSession: Int = -1
+    /** Session id the effects are currently attached to, or -1. Read by Settings. */
+    @Volatile
+    var attachedSession: Int = -1
+        private set
 
     /** Number of bands the device exposes (usually 5, sometimes 3). */
     var bandCount: Int = 5

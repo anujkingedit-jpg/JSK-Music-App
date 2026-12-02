@@ -108,5 +108,9 @@ data class HomeFeed(
     val artists: List<ArtistSummary> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val shelves: Map<String, List<Track>> = emptyMap(),
-    val languages: Map<String, List<Track>> = emptyMap()
+    val languages: Map<String, List<Track>> = emptyMap(),
+    /** One-line descriptions for the shelf names, shown on the category screen. */
+    val categoryBlurbs: Map<String, String> = emptyMap(),
+    /** True when search was unavailable and this feed is a built-in fallback. */
+    val offline: Boolean = false
 )

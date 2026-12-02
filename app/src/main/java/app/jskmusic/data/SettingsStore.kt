@@ -23,15 +23,20 @@ class SettingsStore(context: Context) {
     private fun load(): AppSettings = AppSettings(
         audioQuality = AudioQuality.fromKey(prefs.getString(KEY_QUALITY, null)),
         autoplayRadio = prefs.getBoolean(KEY_AUTOPLAY, true),
-        offlineCache = prefs.getBoolean(KEY_OFFLINE, true),
+        // Off by default: downloading is a deliberate action, not a side effect
+        // of pressing play.
+        offlineCache = prefs.getBoolean(KEY_OFFLINE, false),
         cacheLimitMb = prefs.getInt(KEY_CACHE_LIMIT, 300),
-        equalizerEnabled = prefs.getBoolean(KEY_EQ_ON, false),
-        equalizerPreset = prefs.getString(KEY_EQ_PRESET, EqPreset.FLAT.name) ?: EqPreset.FLAT.name,
+        // On by default with a gentle "Loudness" curve. Off-by-default meant the
+        // effects section looked broken to anyone who never opened Settings.
+        equalizerEnabled = prefs.getBoolean(KEY_EQ_ON, true),
+        equalizerPreset = prefs.getString(KEY_EQ_PRESET, EqPreset.LOUDNESS.name)
+            ?: EqPreset.LOUDNESS.name,
         equalizerBands = prefs.getString(KEY_EQ_BANDS, null)
             ?.split(",")
             ?.mapNotNull { it.toIntOrNull() }
-            ?: EqPreset.FLAT.gains,
-        bassBoost = prefs.getInt(KEY_BASS, 0),
+            ?: EqPreset.LOUDNESS.gains,
+        bassBoost = prefs.getInt(KEY_BASS, 300),
     )
 
     private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -43,6 +48,7 @@ class SettingsStore(context: Context) {
 
     fun setAutoplayRadio(enabled: Boolean) = commit { putBoolean(KEY_AUTOPLAY, enabled) }
 
+    /** "Save songs automatically while they play". Off unless the user opts in. */
     fun setOfflineCache(enabled: Boolean) = commit { putBoolean(KEY_OFFLINE, enabled) }
 
     fun setCacheLimitMb(mb: Int) = commit { putInt(KEY_CACHE_LIMIT, mb) }
@@ -76,12 +82,14 @@ class SettingsStore(context: Context) {
 data class AppSettings(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val autoplayRadio: Boolean = true,
-    val offlineCache: Boolean = true,
+    /** Auto-save on play. Deliberately off: downloads are manual by default. */
+    val offlineCache: Boolean = false,
     val cacheLimitMb: Int = 300,
-    val equalizerEnabled: Boolean = false,
-    val equalizerPreset: String = EqPreset.FLAT.name,
-    val equalizerBands: List<Int> = EqPreset.FLAT.gains,
-    val bassBoost: Int = 0,
+    val equalizerEnabled: Boolean = true,
+    val equalizerPreset: String = EqPreset.LOUDNESS.name,
+    val equalizerBands: List<Int> = EqPreset.LOUDNESS.gains,
+    /** Mild bass lift by default (0-1000), audible but not muddy. */
+    val bassBoost: Int = 300,
 )
 
 /** Stream bitrates offered by the API. */

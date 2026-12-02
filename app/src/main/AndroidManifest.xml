@@ -28,6 +28,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!--
+              Tapping the media notification (or a Bluetooth/headset "open app"
+              action) launches the app through its session activity. Without these
+              filters the system falls back to a browser intent, which is why the
+              notification used to open a web page instead of this screen.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jskmusic" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service

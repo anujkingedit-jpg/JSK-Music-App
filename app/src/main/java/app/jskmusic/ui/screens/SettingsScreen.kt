@@ -139,6 +139,21 @@ fun SettingsScreen(onBack: () -> Unit) {
         // ------------------------------------------------------ equalizer
         item {
             SettingsSection(title = "Equalizer", icon = Icons.Rounded.GraphicEq) {
+                StatRow(
+                    "Status",
+                    when {
+                        !state.equalizerEnabled -> "Off"
+                        equalizer.attachedSession > 0 -> "Active · ${equalizer.bandCount} bands"
+                        else -> "Waiting for playback"
+                    }
+                )
+                Text(
+                    "Audio effects attach to the running audio session, so they take " +
+                        "effect once a song is playing.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JskColors.TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
                 SettingsToggle(
                     title = "Enable equalizer",
                     subtitle = "Tune the sound to your headphones",
@@ -216,10 +231,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         // ------------------------------------------------------ offline
         item {
             SettingsSection(title = "Offline & storage", icon = Icons.Rounded.DownloadDone) {
+                // Downloads are manual by default: you tap the arrow on a song (or
+                // its ⋮ menu) and nothing else is saved behind your back. This
+                // switch is the opt-in for the old auto-saving behaviour.
                 SettingsToggle(
-                    title = "Cache songs as you play",
-                    subtitle = "Each song you hear is saved once, so it plays instantly next time " +
-                        "and keeps working without a connection",
+                    title = "Auto-save songs while playing",
+                    subtitle = "Off by default. When off, only songs you download yourself " +
+                        "are saved — nothing is stored in the background.",
                     checked = state.offlineCache,
                     onCheckedChange = { settings.setOfflineCache(it) }
                 )

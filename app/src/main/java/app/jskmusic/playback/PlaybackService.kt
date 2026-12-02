@@ -51,8 +51,29 @@ class PlaybackService : MediaSessionService() {
         // A device that refuses the session (rare DSP/session conflicts) must not
         // take the whole process down; playback simply stays unavailable.
         mediaSession = runCatching {
-            MediaSession.Builder(this, exoPlayer).build()
+            MediaSession.Builder(this, exoPlayer)
+                .setSessionActivity(openAppIntent())
+                .build()
         }.onFailure { Log.e("PlaybackService", "MediaSession creation failed", it) }.getOrNull()
+    }
+
+    /**
+     * Where the system should send the user when they tap the media notification,
+     * the lock-screen controls or the "open app" header. Pointing this at our own
+     * activity is what stops Android from resolving a stray browser intent.
+     */
+    private fun openAppIntent(): android.app.PendingIntent {
+        val intent = Intent(this, app.jskmusic.MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_APP_MUSIC)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return android.app.PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

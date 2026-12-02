@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -321,15 +322,16 @@ fun SearchScreen(
                                 )
                             }
                         }
-                        items(filteredTracks) { track ->
+                        itemsIndexed(filteredTracks, key = { _, item -> item.id }) { index, track ->
                             val isCurrent = playerState.current?.id == track.id
                             TrackRow(
+                                modifier = Modifier.animateItem(),
                                 track = track,
                                 isCurrent = isCurrent,
                                 isPlaying = playerState.isPlaying,
                                 onClick = {
                                     keyboard?.hide()
-                                    player.playTracks(filteredTracks, filteredTracks.indexOf(track))
+                                    player.playAt(filteredTracks, index)
                                 },
                                 trailing = {
                                     if (isCurrent) {

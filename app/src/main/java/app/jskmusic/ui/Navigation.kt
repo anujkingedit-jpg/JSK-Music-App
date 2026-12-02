@@ -23,6 +23,7 @@ object Routes {
     const val ARTIST = "artist/{id}"
     const val REMOTE_PLAYLIST = "remote-playlist/{id}"
     const val USER_PLAYLIST = "user-playlist/{id}"
+    const val CATEGORY = "category/{title}"
 
     fun search(query: String? = null): String =
         if (query.isNullOrBlank()) "search" else "search?q=${Uri.encode(query)}"
@@ -31,6 +32,7 @@ object Routes {
     fun artist(id: String) = "artist/$id"
     fun remotePlaylist(id: String) = "remote-playlist/$id"
     fun userPlaylist(id: String) = "user-playlist/$id"
+    fun category(title: String) = "category/${Uri.encode(title)}"
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> {

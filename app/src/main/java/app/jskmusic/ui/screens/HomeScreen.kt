@@ -3,6 +3,10 @@ package app.jskmusic.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -85,6 +89,7 @@ fun HomeScreen(
     onOpenPlaylist: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenCategory: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
@@ -262,7 +267,9 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(feed.languages.keys.toList()) { key ->
-                        Chip(label = key, selected = language == key) { language = key }
+                        Chip(label = key, selected = language == key) {
+                            language = key
+                        }
                     }
                 }
             }
@@ -272,15 +279,17 @@ fun HomeScreen(
                     Column {
                         SectionHeader(
                             "$language picks",
+                            action = "See all",
+                            onAction = { onOpenCategory(language) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(languageTracks) { track ->
+                            itemsIndexed(languageTracks) { index, track ->
                                 TrackCard(track) {
-                                    playAll(languageTracks, languageTracks.indexOf(track))
+                                    playAll(languageTracks, index)
                                 }
                             }
                         }
@@ -328,6 +337,7 @@ fun HomeScreen(
                     feed.trending.take(8).forEachIndexed { index, track ->
                         val isCurrent = playerState.current?.id == track.id
                         TrackRow(
+                            modifier = Modifier.animateItem(),
                             track = track,
                             isCurrent = isCurrent,
                             isPlaying = playerState.isPlaying,
@@ -449,7 +459,7 @@ fun HomeScreen(
                                         imageUrl = tracks.firstOrNull()?.imageUrl,
                                         count = tracks.size,
                                         modifier = Modifier.weight(1f)
-                                    ) { playAll(tracks) }
+                                    ) { onOpenCategory(title) }
                                 }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
@@ -466,14 +476,16 @@ fun HomeScreen(
                     Column(Modifier.padding(top = 18.dp)) {
                         SectionHeader(
                             title,
+                            action = "See all",
+                            onAction = { onOpenCategory(title) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(tracks) { track ->
-                                TrackCard(track) { playAll(tracks, tracks.indexOf(track)) }
+                            itemsIndexed(tracks) { index, track ->
+                                TrackCard(track) { playAll(tracks, index) }
                             }
                         }
                     }
@@ -644,7 +656,24 @@ private fun ShuffleHero(track: Track, isPlaying: Boolean, onPlay: () -> Unit) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CoverArt(url = track.imageUrl, size = 64.dp, corner = 10.dp)
+        // Gentle "breathing" on the artwork while audio is running, so the hero
+        // visibly reacts to playback instead of sitting still.
+        val breathe = rememberInfiniteTransition(label = "heroBreathe")
+        val scale by breathe.animateFloat(
+            initialValue = 1f,
+            targetValue = if (isPlaying) 1.06f else 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "heroScale"
+        )
+        CoverArt(
+            url = track.imageUrl,
+            size = 64.dp,
+            corner = 10.dp,
+            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

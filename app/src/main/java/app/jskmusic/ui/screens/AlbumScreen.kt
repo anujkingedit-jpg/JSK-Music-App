@@ -124,6 +124,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onOpenArtist: (String) -> U
 
         itemsIndexed(current.tracks) { index, track ->
             TrackRow(
+                modifier = Modifier.animateItem(),
                 track = track,
                 isCurrent = playerState.current?.id == track.id,
                 isPlaying = playerState.isPlaying,
