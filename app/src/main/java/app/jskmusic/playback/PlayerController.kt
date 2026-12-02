@@ -58,6 +58,9 @@ class PlayerController(
     /** Incremented on every user-initiated play; stale jobs check it and bail. */
     @Volatile private var playToken: Int = 0
 
+    /** Set once per failing item so a bad track is skipped, never retried. */
+    @Volatile private var skippedAfterError: Boolean = false
+
     private var resolveJob: Job? = null
     private var sleepJob: Job? = null
     private var radioJob: Job? = null
@@ -73,29 +76,32 @@ class PlayerController(
     private val errorListener = object : Player.Listener {
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             Log.w(TAG, "Playback failed: ${error.errorCodeName}", error)
-            val c = controller
-            if (c == null) {
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = "This song could not be played. Try another one."
-                )
+            _state.value = _state.value.copy(isLoading = false, error = PLAYBACK_FAILED)
+
+            val c = controller ?: return
+            // A broken item would otherwise be retried on every prepare(), which
+            // is what made "next" appear to hang. Skip it once, then give up.
+            if (!skippedAfterError) {
+                skippedAfterError = true
+                runCatching { c.skipToNextItem() }
                 return
             }
+
+            // Every remaining item is broken (often a dead CDN or no network).
+            // Stop cleanly instead of looping through the queue forever.
+            runCatching { c.pause() }
             _state.value = _state.value.copy(
                 isLoading = false,
-                error = "This song could not be played. Trying the next one."
+                isPlaying = false,
+                error = "No song in this queue could be played. Check your connection."
             )
-            // Silently skip to a song that might work, but never loop forever.
-            runCatching {
-                if (c.currentMediaItemIndex < c.mediaItemCount - 1) {
-                    c.seekToNextMediaItem()
-                    c.prepare()
-                }
-            }
         }
 
         override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
-            if (error == null) _state.value = _state.value.copy(error = null)
+            if (error == null) {
+                skippedAfterError = false
+                _state.value = _state.value.copy(error = null)
+            }
         }
     }
 
@@ -148,6 +154,8 @@ class PlayerController(
         heardIds.addAll(tracks.map { it.id })
         radioJob?.cancel()
         radioJob = null
+        playToken++
+        skippedAfterError = false
 
         val c = controller
         if (c == null) {
@@ -174,6 +182,19 @@ class PlayerController(
         }
         c.shuffleModeEnabled = shuffle
         prepareQueue(c, currentIndex)
+    }
+
+    /**
+     * Play [track] as part of [list], using the index captured with the tap.
+     *
+     * Rows used to compute `list.indexOf(track)` at click time against a list that
+     * might have been replaced by a recomposition (a language tab switch, a new
+     * search, a refreshed shelf). The index then belonged to a different list and
+     * the wrong song started — which reads as "the button is stuck".
+     */
+    fun playAt(list: List<Track>, index: Int) {
+        if (list.isEmpty()) return
+        playTracks(list, index.coerceIn(0, list.lastIndex))
     }
 
     fun play(track: Track) {
@@ -467,8 +488,10 @@ class PlayerController(
             playable.forEach { (track, url) ->
                 tracksById[track.id] = track
                 heardIds.add(track.id)
-                // Cache in the background so the next play works offline.
-                if (!url.startsWith("file:")) downloader.prefetch(track, url)
+                // Auto-saving is opt-in; by default the user taps download.
+                if (settings.current.offlineCache && !url.startsWith("file:")) {
+                    downloader.prefetch(track, url)
+                }
             }
             val playIndex = playable.indexOfFirst { it.first.id == snapshot[safeIndex].id }
                 .coerceAtLeast(0)
@@ -548,6 +571,7 @@ class PlayerController(
 
     private companion object {
         const val TAG = "PlayerController"
+        const val PLAYBACK_FAILED = "This song could not be played. Skipping…"
     }
 }
 

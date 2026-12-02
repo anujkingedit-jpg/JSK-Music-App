@@ -85,6 +85,7 @@ fun HomeScreen(
     onOpenPlaylist: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenCategory: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
@@ -262,7 +263,9 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(feed.languages.keys.toList()) { key ->
-                        Chip(label = key, selected = language == key) { language = key }
+                        Chip(label = key, selected = language == key) {
+                            language = key
+                        }
                     }
                 }
             }
@@ -272,15 +275,17 @@ fun HomeScreen(
                     Column {
                         SectionHeader(
                             "$language picks",
+                            action = "See all",
+                            onAction = { onOpenCategory(language) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(languageTracks) { track ->
+                            itemsIndexed(languageTracks) { index, track ->
                                 TrackCard(track) {
-                                    playAll(languageTracks, languageTracks.indexOf(track))
+                                    playAll(languageTracks, index)
                                 }
                             }
                         }
@@ -449,7 +454,7 @@ fun HomeScreen(
                                         imageUrl = tracks.firstOrNull()?.imageUrl,
                                         count = tracks.size,
                                         modifier = Modifier.weight(1f)
-                                    ) { playAll(tracks) }
+                                    ) { onOpenCategory(title) }
                                 }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
@@ -466,14 +471,16 @@ fun HomeScreen(
                     Column(Modifier.padding(top = 18.dp)) {
                         SectionHeader(
                             title,
+                            action = "See all",
+                            onAction = { onOpenCategory(title) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(tracks) { track ->
-                                TrackCard(track) { playAll(tracks, tracks.indexOf(track)) }
+                            itemsIndexed(tracks) { index, track ->
+                                TrackCard(track) { playAll(tracks, index) }
                             }
                         }
                     }

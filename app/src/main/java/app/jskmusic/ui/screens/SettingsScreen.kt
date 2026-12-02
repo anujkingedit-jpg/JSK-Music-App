@@ -139,6 +139,21 @@ fun SettingsScreen(onBack: () -> Unit) {
         // ------------------------------------------------------ equalizer
         item {
             SettingsSection(title = "Equalizer", icon = Icons.Rounded.GraphicEq) {
+                StatRow(
+                    "Status",
+                    when {
+                        !state.equalizerEnabled -> "Off"
+                        equalizer.attachedSession > 0 -> "Active · ${equalizer.bandCount} bands"
+                        else -> "Waiting for playback"
+                    }
+                )
+                Text(
+                    "Audio effects attach to the running audio session, so they take " +
+                        "effect once a song is playing.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JskColors.TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
                 SettingsToggle(
                     title = "Enable equalizer",
                     subtitle = "Tune the sound to your headphones",

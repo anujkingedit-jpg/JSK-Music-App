@@ -159,58 +159,97 @@ class MusicApi(
     /**
      * Everything the home screen needs, fetched concurrently. Individual
      * failures degrade to an empty shelf instead of blanking the whole page.
+     *
+     * Two things matter for variety: every query is picked from a pool at
+     * random, and search results are shuffled before being trimmed. The upstream
+     * ranking is stable, so without that the same ten songs came back on every
+     * launch.
      */
     suspend fun homeFeed(): HomeFeed = coroutineScope {
         val trendingDeferred = async {
-            runCatching { searchSongs("top hits 2025", limit = 20) }.getOrDefault(emptyList())
+            runCatching { searchSongs(TRENDING_QUERIES.random(), limit = 30) }
+                .getOrDefault(emptyList())
         }
         val albumsDeferred = async {
-            runCatching { searchAlbums(HOME_ALBUM_QUERIES.random(), limit = 20) }.getOrDefault(emptyList())
+            runCatching { searchAlbums(HOME_ALBUM_QUERIES.random(), limit = 20) }
+                .getOrDefault(emptyList())
         }
         val artistsDeferred = async {
-            runCatching { searchArtists(HOME_ARTIST_QUERIES.random(), limit = 20) }.getOrDefault(emptyList())
+            runCatching { searchArtists(HOME_ARTIST_QUERIES.random(), limit = 20) }
+                .getOrDefault(emptyList())
         }
         val playlistsDeferred = async {
-            runCatching { searchPlaylists("mood", limit = 20) }.getOrDefault(emptyList())
+            runCatching { searchPlaylists(PLAYLIST_QUERIES.random(), limit = 20) }
+                .getOrDefault(emptyList())
         }
         val shelvesDeferred = async {
-            SHELF_QUERIES.map { (title, query) ->
-                title to runCatching { searchSongs(query, limit = 12) }.getOrDefault(emptyList())
+            SHELF_QUERIES.map { shelf ->
+                shelf.title to runCatching {
+                    searchSongs(shelf.pickQuery(), limit = 24)
+                }.getOrDefault(emptyList())
             }.toMap()
         }
         val languagesDeferred = async {
             LANGUAGE_QUERIES.map { (language, queries) ->
-                language to runCatching { searchSongs(queries.random(), limit = 14) }.getOrDefault(emptyList())
+                language to runCatching { searchSongs(queries.random(), limit = 24) }
+                    .getOrDefault(emptyList())
             }.toMap()
         }
 
-        HomeFeed(
-            trending = trendingDeferred.await(),
+        val trending = trendingDeferred.await().shuffled()
+        val shelves = shelvesDeferred.await()
+        val languages = languagesDeferred.await()
+
+        val feed = HomeFeed(
+            trending = trending,
             albums = albumsDeferred.await(),
             artists = artistsDeferred.await(),
             playlists = playlistsDeferred.await(),
-            shelves = shelvesDeferred.await(),
-            languages = languagesDeferred.await()
+            shelves = shelves,
+            languages = languages,
+            categoryBlurbs = SHELF_QUERIES.associate { it.title to it.blurb }
         )
+
+        // The API being unreachable used to leave the user with a blank home
+        // screen and no way to play anything at all.
+        if (feed.trending.isEmpty() && shelves.values.all { it.isEmpty() }) {
+            val fallback = runCatching { searchSongs("hindi songs", limit = 30) }
+                .getOrDefault(emptyList())
+            return@coroutineScope if (fallback.isNotEmpty()) {
+                feed.copy(trending = fallback.shuffled())
+            } else {
+                feed.copy(offline = true)
+            }
+        }
+        feed
     }
 
     /**
-     * One song with its download URLs. `/api/songs?ids=` is a batch endpoint and
-     * has been seen returning rows without `downloadUrl`; `/api/songs/{id}`
-     * always carries them, so fall back to it rather than failing to play.
+     * A category as a full, paged screen rather than the 12-card carousel on
+     * home. Pages are fetched on demand so the list never runs dry.
      */
-    private suspend fun fetchSong(id: String): SongDto? {
-        val batch = runCatching {
-            val body = get("/api/songs", mapOf("ids" to id))
-            json.decodeFromString<Envelope<List<SongDto>>>(body).data.orEmpty()
-                .firstOrNull { it.id == id }
-        }.getOrNull()
-        if (batch?.downloadUrl?.isNotEmpty() == true) return batch
+    suspend fun categoryTracks(title: String, page: Int): List<Track> {
+        val shelf = SHELF_QUERIES.firstOrNull { it.title.equals(title, ignoreCase = true) }
+        // Third page onwards walks to a different query in the shelf's pool, so a
+        // category has genuinely fresh songs deeper in, not just more of the same.
+        val query = shelf?.queryForPage(page) ?: title.lowercase()
+        val fetched = runCatching { searchSongs(query, page = page, limit = 30) }
+            .getOrDefault(emptyList())
+        // De-duplicate inside the page and shuffle so repeated visits differ.
+        return fetched.distinctBy { it.id }.shuffled()
+    }
 
-        return runCatching {
-            val body = get("/api/songs/$id")
-            json.decodeFromString<Envelope<SongDto>>(body).data
-        }.getOrNull() ?: batch
+    /** Language tab as a paged screen. */
+    suspend fun languageTracks(language: String, page: Int): List<Track> {
+        val queries = LANGUAGE_QUERIES.entries
+            .firstOrNull { it.key.equals(language, ignoreCase = true) }
+            ?.value
+            ?: listOf(language.lowercase())
+        // Rotate the query as pages advance instead of re-requesting the same one.
+        val query = queries[page % queries.size]
+        return runCatching { searchSongs(query, page = page, limit = 30) }
+            .getOrDefault(emptyList())
+            .distinctBy { it.id }
     }
 
     suspend fun song(id: String): Track? {
@@ -311,32 +350,93 @@ class MusicApi(
     private companion object {
         const val TAG = "MusicApi"
 
-        val HOME_ALBUM_QUERIES = listOf("latest hindi albums", "top albums", "new releases")
-        val HOME_ARTIST_QUERIES = listOf(
-            "arijit singh", "shreya ghoshal", "diljit dosanjh",
-            "pritam", "ed sheeran", "anirudh ravichander"
+        val TRENDING_QUERIES = listOf(
+            "top hits 2025", "trending songs", "new hindi songs", "latest hindi songs",
+            "top 50 india", "new releases 2025", "hit songs 2025", "popular songs"
         )
 
-        /** Home carousels: title to search query. */
+        val HOME_ALBUM_QUERIES = listOf(
+            "latest hindi albums", "top albums", "new releases", "2025 albums",
+            "best hindi albums", "recent albums"
+        )
+        val HOME_ARTIST_QUERIES = listOf(
+            "arijit singh", "shreya ghoshal", "diljit dosanjh", "pritam",
+            "ed sheeran", "anirudh ravichander", "atif aslam", "ar rahman",
+            "sonu nigam", "neha kakkar", "karan aujla", "arjun varain singh",
+            "sachet parampara", "vishal mishra", "guru randhawa", "badshah"
+        )
+        val PLAYLIST_QUERIES = listOf(
+            "mood", "romantic", "party", "workout", "chill", "sad songs",
+            "road trip", "devotional", "90s", "indie"
+        )
+
+        /**
+         * Home carousels. `queries` rotate per page so a category can be opened
+         * as a full screen and keep producing new songs.
+         */
         val SHELF_QUERIES = listOf(
-            "Bollywood Hits" to "hindi hits",
-            "Lo-Fi & Chill" to "lofi chill",
-            "Punjabi Bangers" to "punjabi hits",
-            "Romantic" to "romantic love songs",
-            "Workout" to "workout gym energy",
-            "Indie India" to "indie india",
-            "90s Nostalgia" to "90s hindi songs",
-            "Party Night" to "party dance hits"
+            Shelf(
+                "Bollywood Hits",
+                "The biggest Hindi film songs right now, refreshed as you scroll.",
+                listOf("hindi hits", "bollywood hits 2025", "hindi popular songs", "bollywood top songs")
+            ),
+            Shelf(
+                "Lo-Fi & Chill",
+                "Slow, mellow and easy — for late nights and long studies.",
+                listOf("lofi chill", "lofi hindi", "chill songs", "relaxing hindi songs")
+            ),
+            Shelf(
+                "Punjabi Bangers",
+                "Bhangra, hip-hop and everything loud from Punjab.",
+                listOf("punjabi hits", "punjabi new songs", "punjabi party", "bhangra songs")
+            ),
+            Shelf(
+                "Romantic",
+                "Love songs for the quiet parts of the day.",
+                listOf("romantic love songs", "hindi romantic", "love songs 2025", "sad love songs")
+            ),
+            Shelf(
+                "Workout",
+                "Fast, loud, and impossible to sit still through.",
+                listOf("workout gym energy", "gym motivation songs", "high energy hindi", "workout songs")
+            ),
+            Shelf(
+                "Indie India",
+                "Independent artists worth following before everyone else does.",
+                listOf("indie india", "indian indie songs", "indie pop hindi", "new indie artists")
+            ),
+            Shelf(
+                "90s Nostalgia",
+                "The decade that still owns every wedding and every car ride.",
+                listOf("90s hindi songs", "90s bollywood", "90s classics", "old hindi songs")
+            ),
+            Shelf(
+                "Party Night",
+                "For the part of the evening you will not remember clearly.",
+                listOf("party dance hits", "dance songs hindi", "party songs 2025", "club hindi songs")
+            ),
+            Shelf(
+                "Tamil Hits",
+                "Kollywood's best, from Anirudh to the classics.",
+                listOf("tamil hits", "tamil new songs", "tamil melody", "kollywood songs")
+            ),
+            Shelf(
+                "Devotional",
+                "Calm, spiritual and beautifully sung.",
+                listOf("bhakti songs", "hanuman chalisa", "devotional hindi", "bhajan")
+            )
         )
 
         /** Language tabs on the home screen. */
         val LANGUAGE_QUERIES = listOf(
-            "Hindi" to listOf("hindi new songs", "hindi hits"),
-            "Punjabi" to listOf("punjabi hits", "punjabi new songs"),
-            "Tamil" to listOf("tamil hits", "tamil melody"),
-            "Telugu" to listOf("telugu hits", "telugu melody"),
-            "English" to listOf("english pop hits", "english top songs"),
-            "Bhojpuri" to listOf("bhojpuri hits", "bhojpuri songs")
+            "Hindi" to listOf("hindi new songs", "hindi hits", "hindi popular", "bollywood 2025"),
+            "Punjabi" to listOf("punjabi hits", "punjabi new songs", "punjabi top", "bhangra"),
+            "Tamil" to listOf("tamil hits", "tamil melody", "tamil new songs", "kollywood"),
+            "Telugu" to listOf("telugu hits", "telugu melody", "tollywood songs", "telugu new"),
+            "English" to listOf("english pop hits", "english top songs", "billboard hits", "english 2025"),
+            "Bhojpuri" to listOf("bhojpuri hits", "bhojpuri songs", "bhojpuri new", "bhojpuri dance"),
+            "Kannada" to listOf("kannada hits", "kannada songs", "sandalwood songs"),
+            "Malayalam" to listOf("malayalam hits", "malayalam songs", "mollywood songs")
         )
     }
 }
@@ -350,3 +450,19 @@ internal fun String.asPlayableUrl(): String =
     if (startsWith("http://")) "https://" + removePrefix("http://") else this
 
 class ApiException(val code: Int, message: String) : Exception(message)
+
+/**
+ * A home carousel / browsable category: a name, a one-line description and a
+ * pool of queries that rotate so the content is different each visit.
+ */
+internal data class Shelf(
+    val title: String,
+    val blurb: String,
+    val queries: List<String>
+) {
+    fun pickQuery(): String = queries.random()
+
+    /** Page 0-2 use the first query; later pages walk the pool. */
+    fun queryForPage(page: Int): String =
+        queries[(page / 2).mod(queries.size)]
+}
