@@ -366,7 +366,9 @@ class MusicApi(
         return known + fetched
     }
 
-    private companion object {
+    internal companion object {
+        val shelvesForTest: List<Shelf> get() = SHELF_QUERIES
+
         const val TAG = "MusicApi"
 
         val TRENDING_QUERIES = listOf(
@@ -467,6 +469,14 @@ class MusicApi(
  */
 internal fun String.asPlayableUrl(): String =
     if (startsWith("http://")) "https://" + removePrefix("http://") else this
+
+/**
+ * Test seam: lets unit tests check the shelf catalogue without making the whole
+ * companion public.
+ */
+internal object MusicApiShelfAccess {
+    val shelves: List<Shelf> get() = MusicApi.shelvesForTest
+}
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
