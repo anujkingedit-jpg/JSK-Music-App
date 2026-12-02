@@ -224,7 +224,60 @@ class PlayerController(
     }
 
     fun next() {
-        controller?.seekToNextMediaItem()
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val atEnd = c.currentMediaItemIndex >= c.mediaItemCount - 1
+        if (atEnd && c.repeatMode == Player.REPEAT_MODE_OFF) {
+            // Reaching the end with no autoplay queued used to make "next" a no-op.
+            val seed = _state.value.current ?: queuedTracks.lastOrNull()
+            if (seed != null && settings.current.autoplayRadio) {
+                radioJob?.cancel()
+                radioJob = null
+                queueMoreLike(seed)
+                _state.value = _state.value.copy(isLoading = true)
+                return
+            }
+            runCatching { c.pause() }
+            runCatching { c.seekTo(0, 0) }
+            return
+        }
+        runCatching { c.seekToNextMediaItem() }
+    }
+
+    /** Appends radio picks for [seed] behind the current queue. */
+    private fun queueMoreLike(seed: Track) {
+        val token = playToken
+        val c = controller ?: return
+        radioJob = scope.launch {
+            val picks = withContext(Dispatchers.IO) { api.radio(seed.id, heardIds) }
+            if (picks.isEmpty() || token != playToken) {
+                _state.value = _state.value.copy(isLoading = false)
+                return@launch
+            }
+            val urls = withContext(Dispatchers.IO) { api.resolveStreams(picks) }
+            val items = picks.mapNotNull { track ->
+                urls[track.id]?.let { url ->
+                    tracksById[track.id] = track
+                    heardIds.add(track.id)
+                    buildMediaItem(track, url)
+                }
+            }
+            if (items.isEmpty()) {
+                _state.value = _state.value.copy(isLoading = false)
+                return@launch
+            }
+            runCatching {
+                c.addMediaItems(items)
+                c.seekToNextMediaItem()
+                c.prepare()
+                c.playWhenReady = true
+            }
+            _state.value = _state.value.copy(
+                isLoading = false,
+                queue = queuedTracks + picks,
+                radioActive = true
+            )
+        }
     }
 
     fun previous() {
