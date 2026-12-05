@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import app.jskmusic.data.AudioDownloader
 import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
+import app.jskmusic.data.AppSettings
 import app.jskmusic.data.SettingsStore
 import app.jskmusic.data.Track
 import app.jskmusic.data.TrackCache
@@ -41,6 +42,12 @@ class PlayerController(
     private val downloader: AudioDownloader
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * 8D audio lives in the audio pipeline itself, so the controller keeps it in
+     * step with Settings. Toggling it is instant and needs no re-prepare.
+     */
+    val spatial = SpatialAudioProcessor()
 
     private var controller: MediaController? = null
     @Volatile private var building: Boolean = false
@@ -120,6 +127,16 @@ class PlayerController(
                 }
             }
         }
+    }
+
+    init {
+        syncSpatial(settings.current)
+    }
+
+    /** Applies the current 8D settings to the processor. */
+    fun syncSpatial(config: AppSettings = settings.current) {
+        spatial.intensity = if (config.spatialEnabled) config.spatialIntensity / 100f else 0f
+        spatial.orbitSeconds = config.spatialOrbitSeconds.toFloat().coerceIn(4f, 30f)
     }
 
     fun start() {
@@ -344,6 +361,14 @@ class PlayerController(
     }
 
     /** 0.5x – 2x, applied to the active player and remembered for the next queue. */
+    /** Quick toggle used by the player screen's 8D button. */
+    fun toggleSpatial(): Boolean {
+        val next = !settings.current.spatialEnabled
+        settings.setSpatialEnabled(next)
+        syncSpatial()
+        return next
+    }
+
     fun setSpeed(speed: Float) {
         playbackSpeed = speed.coerceIn(0.5f, 2f)
         controller?.setPlaybackSpeed(playbackSpeed)

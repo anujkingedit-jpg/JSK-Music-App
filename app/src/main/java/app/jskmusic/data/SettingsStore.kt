@@ -37,6 +37,11 @@ class SettingsStore(context: Context) {
             ?.mapNotNull { it.toIntOrNull() }
             ?: EqPreset.LOUDNESS.gains,
         bassBoost = prefs.getInt(KEY_BASS, 300),
+        spatialEnabled = prefs.getBoolean(KEY_SPATIAL, false),
+        spatialIntensity = prefs.getInt(KEY_SPATIAL_LEVEL, 70),
+        spatialOrbitSeconds = prefs.getInt(KEY_SPATIAL_ORBIT, 12),
+        monoDownmix = prefs.getBoolean(KEY_MONO, false),
+        volumeBoost = prefs.getInt(KEY_VOLUME_BOOST, 0),
     )
 
     private fun commit(block: android.content.SharedPreferences.Editor.() -> Unit) {
@@ -67,6 +72,24 @@ class SettingsStore(context: Context) {
 
     fun setBassBoost(strength: Int) = commit { putInt(KEY_BASS, strength.coerceIn(0, 1000)) }
 
+    /** 8D audio on/off. Off means the audio pipeline is untouched. */
+    fun setSpatialEnabled(enabled: Boolean) = commit { putBoolean(KEY_SPATIAL, enabled) }
+
+    /** 0-100 strength of the 8D orbit. */
+    fun setSpatialIntensity(percent: Int) =
+        commit { putInt(KEY_SPATIAL_LEVEL, percent.coerceIn(0, 100)) }
+
+    /** Seconds for one full orbit around the listener. */
+    fun setSpatialOrbitSeconds(seconds: Int) =
+        commit { putInt(KEY_SPATIAL_ORBIT, seconds.coerceIn(4, 30)) }
+
+    /** Collapse stereo to mono (single earbud / hearing accessibility). */
+    fun setMonoDownmix(enabled: Boolean) = commit { putBoolean(KEY_MONO, enabled) }
+
+    /** Extra output headroom, 0-100 percent. */
+    fun setVolumeBoost(percent: Int) =
+        commit { putInt(KEY_VOLUME_BOOST, percent.coerceIn(0, 100)) }
+
     private companion object {
         const val KEY_QUALITY = "quality"
         const val KEY_AUTOPLAY = "autoplay"
@@ -76,6 +99,11 @@ class SettingsStore(context: Context) {
         const val KEY_EQ_PRESET = "eq_preset"
         const val KEY_EQ_BANDS = "eq_bands"
         const val KEY_BASS = "bass_boost"
+        const val KEY_SPATIAL = "spatial_8d"
+        const val KEY_SPATIAL_LEVEL = "spatial_level"
+        const val KEY_SPATIAL_ORBIT = "spatial_orbit"
+        const val KEY_MONO = "mono_downmix"
+        const val KEY_VOLUME_BOOST = "volume_boost"
     }
 }
 
@@ -90,6 +118,12 @@ data class AppSettings(
     val equalizerBands: List<Int> = EqPreset.LOUDNESS.gains,
     /** Mild bass lift by default (0-1000), audible but not muddy. */
     val bassBoost: Int = 300,
+    /** 8D audio. Off by default: it is a deliberate choice, not forced on anyone. */
+    val spatialEnabled: Boolean = false,
+    val spatialIntensity: Int = 70,
+    val spatialOrbitSeconds: Int = 12,
+    val monoDownmix: Boolean = false,
+    val volumeBoost: Int = 0,
 )
 
 /** Stream bitrates offered by the API. */
