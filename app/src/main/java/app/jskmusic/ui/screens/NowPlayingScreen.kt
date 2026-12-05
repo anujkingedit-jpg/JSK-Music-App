@@ -361,6 +361,30 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     contentDescription = "Share",
                     onClick = { shareTrack(context, track) }
                 )
+                // 8D audio: a live toggle on the stream, right where you would look.
+                val settingsState by LocalAppContainer.current.settings.state
+                    .collectAsStateWithLifecycle()
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (settingsState.spatialEnabled) JskColors.Accent
+                            else JskColors.SurfaceHigh
+                        )
+                        .clickable {
+                            val on = player.toggleSpatial()
+                            onToast(if (on) "8D audio on — headphones recommended" else "8D off")
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "8D",
+                        color = if (settingsState.spatialEnabled) Color.Black else JskColors.TextSecondary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
                 // Playback speed: 0.5x – 2x, tap to cycle.
                 Box(
                     modifier = Modifier

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -158,6 +159,18 @@ fun TrackOverflow(
                         onToast(if (ok) "Downloaded for offline" else "Download failed — check connection")
                     }
                 }
+            }
+            MenuEntry(
+                icon = Icons.Rounded.GraphicEq,
+                label = if (LocalAppContainer.current.settings.current.spatialEnabled)
+                    "Turn 8D audio off" else "Play in 8D audio"
+            ) {
+                expanded = false
+                val on = player.toggleSpatial()
+                onToast(
+                    if (on) "8D audio on — headphones recommended"
+                    else "8D audio off"
+                )
             }
             MenuEntry(Icons.Rounded.Radio, "Start song radio") {
                 expanded = false

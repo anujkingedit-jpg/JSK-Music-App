@@ -29,7 +29,8 @@ class MusicApi(
     cacheDir: File,
     private val settings: SettingsStore,
     private val cache: TrackCache,
-    private val baseUrl: String = BuildConfig.API_BASE
+    private val baseUrl: String = BuildConfig.API_BASE,
+    val audius: AudiusApi = AudiusApi()
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -271,6 +272,18 @@ class MusicApi(
         }.getOrNull() ?: batch
     }
 
+    /** Audius discovery shelves for the Browse screen. */
+    suspend fun audiusShelves(): Map<String, List<Track>> = coroutineScope {
+        val genres = AUDIUS_SHELVES.map { (title, genre) ->
+            async { title to audius.trending(genre, limit = 20) }
+        }
+        genres.associate { it.await() }
+    }
+
+    suspend fun audiusTrending(limit: Int = 30): List<Track> = audius.trending(limit = limit)
+
+    suspend fun audiusSearch(query: String): List<Track> = audius.search(query)
+
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
@@ -310,6 +323,12 @@ class MusicApi(
     suspend fun resolveStream(track: Track): String? {
         // A cached copy always wins: instant start, works with no connection.
         cache.localUri(track.id)?.let { return it }
+        // Audius signed URLs expire, so prefer a freshly minted one over the one
+        // that travelled with the list.
+        if (track.source == MusicSource.AUDIUS) {
+            val id = track.id.removePrefix("audius:")
+            return audius.streamUrl(id) ?: track.streamUrl
+        }
         if (!track.streamUrl.isNullOrBlank()) return track.streamUrl
 
         streamLock.withLock {
@@ -328,11 +347,26 @@ class MusicApi(
     /** Several playable URLs at once — cheaper than one request per track. */
     suspend fun resolveStreams(tracks: List<Track>): Map<String, String> {
         val cached = tracks.mapNotNull { t -> cache.localUri(t.id)?.let { t.id to it } }.toMap()
+
+        // Audius tracks are resolved one by one (their URLs are signed per track).
+        val audiusTracks = tracks.filter { it.source == MusicSource.AUDIUS && !cached.containsKey(it.id) }
+        val audiusResolved: Map<String, String> = coroutineScope {
+            audiusTracks.map { track ->
+                async { audius.streamUrl(track.id.removePrefix("audius:"))?.let { track.id to it } }
+            }.mapNotNull { it.await() }.toMap()
+        }
+        if (audiusTracks.isNotEmpty() && audiusTracks.size == tracks.size) {
+            return cached + audiusResolved
+        }
         val known = cached + tracks.mapNotNull { t ->
             if (cached.containsKey(t.id)) null else t.streamUrl?.let { t.id to it }
         }
         val missing = tracks
-            .filter { !cached.containsKey(it.id) && it.streamUrl.isNullOrBlank() }
+            .filter {
+                it.source == MusicSource.JIOSAAVN &&
+                    !cached.containsKey(it.id) &&
+                    it.streamUrl.isNullOrBlank()
+            }
             .map { it.id }
             .distinct()
         if (missing.isEmpty()) return known
@@ -363,13 +397,25 @@ class MusicApi(
         streamLock.withLock {
             fetched.forEach { (id, url) -> streamCache[id] = url }
         }
-        return known + fetched
+        return known + fetched + audiusResolved
     }
 
     internal companion object {
         val shelvesForTest: List<Shelf> get() = SHELF_QUERIES
 
         const val TAG = "MusicApi"
+
+        /** Audius genres worth browsing, mapped to display names. */
+        val AUDIUS_SHELVES = listOf(
+            "Electronic" to "Electronic",
+            "Hip-Hop" to "Hip-Hop/Rap",
+            "Lo-Fi" to "Lo-Fi",
+            "Ambient" to "Ambient",
+            "House" to "House",
+            "Techno" to "Techno",
+            "Pop" to "Pop",
+            "Jazz" to "Jazz"
+        )
 
         val TRENDING_QUERIES = listOf(
             "top hits 2025", "trending songs", "new hindi songs", "latest hindi songs",

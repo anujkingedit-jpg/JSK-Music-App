@@ -21,10 +21,26 @@ data class Track(
     val language: String? = null,
     val year: String? = null,
     val streamUrl: String? = null,
-    /** Canonical JioSaavn page, used for sharing. */
-    val shareUrl: String? = null
+    /** Canonical page on the source service, used for sharing. */
+    val shareUrl: String? = null,
+    /** Which catalogue this came from; ids are namespaced by it. */
+    val source: MusicSource = MusicSource.JIOSAAVN
 ) {
     val durationMs: Long get() = durationSec * 1000L
+
+    val isAudius: Boolean get() = source == MusicSource.AUDIUS
+}
+
+/**
+ * Catalogues the app can stream from. JioSaavn carries the mainstream Indian
+ * catalogue; Audius is a genuinely open, artist-uploaded catalogue with its own
+ * free public API. Ids are namespaced (`audius:<id>`) so the two can never
+ * collide in the library, cache or queue.
+ */
+@Serializable
+enum class MusicSource(val label: String) {
+    JIOSAAVN("JioSaavn"),
+    AUDIUS("Audius")
 }
 
 @Serializable

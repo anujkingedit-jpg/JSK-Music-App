@@ -26,6 +26,10 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val exoPlayer = ExoPlayer.Builder(this)
+            // Renderers built with our 8D processor inside the audio sink.
+            .setRenderersFactory(
+                JskRenderersFactory(this, (application as JskApp).container.player.spatial)
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
