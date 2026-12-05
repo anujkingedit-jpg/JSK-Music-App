@@ -23,6 +23,9 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Album pages** | Full track list, total runtime, play + shuffle |
 | **Library (on-device)** | Liked songs, recently played, user-created playlists (create / add / remove) — stored in a local JSON file, no server |
 | **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
+| **8D audio** | A real spatialiser in the audio pipeline: Haas delay plus per-ear gain sweeps the stereo image around your head. Adjustable strength and orbit speed, toggle from the player, any song's ⋮ menu, or the Studio |
+| **Studio** | One screen for live sound shaping — 8D, five-band equaliser with presets, bass, mono downmix for single-earbud listening, and output gain with soft limiting |
+| **Two catalogues** | JioSaavn for the mainstream Indian catalogue and **Audius** for a genuinely open, artist-uploaded one — the Audius API is public and key-free, so it is a legitimate second source rather than a mirror. Search queries both at once |
 | **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
 | **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
 | **Speed & sharing** | 0.5x–2x playback speed, share a real song link (not just text) |
@@ -30,6 +33,33 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Player screen** | Full-screen artwork, scrubbing, share, queue sheet, sleep timer |
 | **Design** | Dark neon theme, animated playing bars on the active track and mini-player, press-spring buttons and artwork, gradient heroes, cross-fading screen transitions, mini-player docked above the bottom bar, edge-to-edge |
 | **Settings** | Streaming quality (96/160/320 kbps), autoplay, equalizer, cache limits, honest "there is no premium tier" about section |
+
+## Music sources
+
+| Source | Catalogue | Access |
+| --- | --- | --- |
+| JioSaavn (via [saavnx](https://saavnx.vercel.app/docs)) | Mainstream Indian and international music | Public GET endpoints, no account |
+| [Audius](https://audius.co) | Artist-uploaded, independent and electronic music | Official public API (`api.audius.co/v1`), no key, no login |
+
+Track ids are namespaced (`audius:<id>`) so the two catalogues can never collide in your library,
+downloads or queue. If one source is unreachable the rest of the app keeps working — Audius
+results still appear in search when JioSaavn fails, and vice versa.
+
+## 8D audio: how it works
+
+8D is a psychoacoustic effect, not a file format. The `SpatialAudioProcessor` sits inside
+ExoPlayer's audio sink (through `DefaultRenderersFactory.buildAudioSink`) and works on the decoded
+PCM stream:
+
+1. **Haas delay** — the trailing ear receives the signal a few milliseconds late. The brain
+   localises on this delay far more strongly than on volume.
+2. **Equal-power panning** — the leading ear is boosted and the trailing one reduced, with a floor
+   so a hard pan never mutes a channel (that would sound like a dead earbud).
+3. **A slow LFO** sweeps the image around the listener, and the effect is crossfaded in and out so
+   toggling it never clicks.
+
+It is bypassed entirely when off: `isActive()` returns false and the pipeline skips it, so there is
+no CPU cost and no change to the audio.
 
 ## Text quality
 
