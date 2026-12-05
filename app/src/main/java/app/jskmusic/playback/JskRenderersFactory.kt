@@ -1,7 +1,6 @@
 package app.jskmusic.playback
 
 import android.content.Context
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -32,9 +31,7 @@ class JskRenderersFactory(
             // The library appends its own silence-skipping and speed processors
             // after ours, so playback speed and gapless behaviour still work.
             .setAudioProcessorChain(
-                DefaultAudioSink.DefaultAudioProcessorChain(
-                    arrayOf<AudioProcessor>(spatial)
-                )
+                DefaultAudioSink.DefaultAudioProcessorChain(spatial)
             )
             .build()
 }

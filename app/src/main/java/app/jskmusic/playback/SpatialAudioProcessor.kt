@@ -2,6 +2,7 @@ package app.jskmusic.playback
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
@@ -69,15 +70,15 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     /** Crossfade so toggling 8D does not pop. */
     private var wet = 0f
 
-    override fun onConfigure(inputAudioFormat: androidx.media3.common.audio.AudioFormat): androidx.media3.common.audio.AudioFormat {
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             // Anything other than 16-bit PCM (float output on some devices) would
             // need a second code path; bypass instead of producing noise.
-            return androidx.media3.common.audio.AudioFormat.NOT_SET
+            return AudioFormat.NOT_SET
         }
         if (inputAudioFormat.channelCount != 2) {
             // Mono has no stereo field to rotate. Bypass rather than fake it.
-            return androidx.media3.common.audio.AudioFormat.NOT_SET
+            return AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
