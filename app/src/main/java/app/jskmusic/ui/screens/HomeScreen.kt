@@ -249,10 +249,9 @@ fun HomeScreen(
                     if (recent.isNotEmpty()) playAll(recent, index)
                 },
                 spatialEnabled = settingsState.spatialEnabled,
-                onToggleSpatial = {
-                    val on = player.toggleSpatial()
-                    onToast(if (on) "8D audio on" else "8D audio off")
-                },
+                // Home has no toast host; the tile label itself flips to "8D on",
+                // which is clearer feedback than a pill over the list.
+                onToggleSpatial = { player.toggleSpatial() },
                 onOpenStudio = onOpenStudio,
                 onOpenAudius = onOpenAudius
             )
