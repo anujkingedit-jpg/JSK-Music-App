@@ -33,6 +33,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
@@ -90,6 +93,8 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenCategory: (String) -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenAudius: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
@@ -97,6 +102,7 @@ fun HomeScreen(
     val library = container.library
     val playerState by player.state.collectAsStateWithLifecycle()
 
+    val settingsState by container.settings.state.collectAsStateWithLifecycle()
     val homeStore = container.home
     // Served from memory (or disk on cold start), so coming back from another
     // screen paints instantly instead of refetching 16 endpoints.
@@ -241,7 +247,14 @@ fun HomeScreen(
                 onRecent = { index ->
                     val recent = library.recentTracks()
                     if (recent.isNotEmpty()) playAll(recent, index)
-                }
+                },
+                spatialEnabled = settingsState.spatialEnabled,
+                onToggleSpatial = {
+                    val on = player.toggleSpatial()
+                    onToast(if (on) "8D audio on" else "8D audio off")
+                },
+                onOpenStudio = onOpenStudio,
+                onOpenAudius = onOpenAudius
             )
         }
 
@@ -578,7 +591,11 @@ private fun QuickTiles(
     likedCount: Int,
     onShuffleLiked: () -> Unit,
     onRadio: () -> Unit,
-    onRecent: (Int) -> Unit
+    onRecent: (Int) -> Unit,
+    spatialEnabled: Boolean,
+    onToggleSpatial: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenAudius: () -> Unit
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -593,6 +610,34 @@ private fun QuickTiles(
                 icon = { Icon(Icons.Rounded.Bolt, null, tint = Color.Black) },
                 modifier = Modifier.weight(1f),
                 onClick = onRadio
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            QuickTile(
+                label = if (spatialEnabled) "8D\non" else "8D\naudio",
+                icon = { Icon(Icons.Rounded.GraphicEq, null, tint = if (spatialEnabled) Color.Black else JskColors.TextPrimary) },
+                modifier = Modifier.weight(1f),
+                accent = spatialEnabled,
+                onClick = onToggleSpatial
+            )
+            QuickTile(
+                label = "Studio",
+                icon = { Icon(Icons.Rounded.Tune, null, tint = JskColors.TextPrimary) },
+                modifier = Modifier.weight(1f),
+                accent = false,
+                onClick = onOpenStudio
+            )
+            QuickTile(
+                label = "Audius\nopen",
+                icon = { Icon(Icons.Rounded.Public, null, tint = JskColors.TextPrimary) },
+                modifier = Modifier.weight(1f),
+                accent = false,
+                onClick = onOpenAudius
             )
         }
         if (recent.isNotEmpty()) {
@@ -615,6 +660,7 @@ private fun QuickTile(
     label: String,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    accent: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
@@ -622,7 +668,8 @@ private fun QuickTile(
             .height(52.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
-                Brush.linearGradient(listOf(JskColors.Accent, JskColors.AccentDim))
+                if (accent) Brush.linearGradient(listOf(JskColors.Accent, JskColors.AccentDim))
+                else Brush.linearGradient(listOf(JskColors.SurfaceHigh, JskColors.Surface))
             )
             .pressScale(0.96f, onClick)
             .padding(horizontal = 12.dp),
@@ -632,7 +679,7 @@ private fun QuickTile(
         Spacer(Modifier.width(8.dp))
         Text(
             text = label,
-            color = Color.Black,
+            color = if (accent) Color.Black else JskColors.TextPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             maxLines = 2,

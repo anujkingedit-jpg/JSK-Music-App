@@ -24,6 +24,8 @@ object Routes {
     const val REMOTE_PLAYLIST = "remote-playlist/{id}"
     const val USER_PLAYLIST = "user-playlist/{id}"
     const val CATEGORY = "category/{title}"
+    const val STUDIO = "studio"
+    const val AUDIUS = "audius"
 
     fun search(query: String? = null): String =
         if (query.isNullOrBlank()) "search" else "search?q=${Uri.encode(query)}"

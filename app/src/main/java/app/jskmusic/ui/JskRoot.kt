@@ -79,7 +79,9 @@ import app.jskmusic.ui.screens.RemotePlaylistScreen
 import app.jskmusic.ui.screens.SearchScreen
 import app.jskmusic.ui.screens.SettingsScreen
 import app.jskmusic.ui.screens.UserPlaylistScreen
+import app.jskmusic.ui.screens.AudiusScreen
 import app.jskmusic.ui.screens.CategoryScreen
+import app.jskmusic.ui.screens.StudioScreen
 import app.jskmusic.ui.screens.NowPlayingScreen
 
 @Composable
@@ -142,7 +144,9 @@ private fun JskRootContent(container: AppContainer) {
                             onOpenSearch = { navController.navigate(Routes.search()) },
                             onOpenPlayer = { navController.navigate(Routes.PLAYER) },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                            onOpenCategory = { navController.navigate(Routes.category(it)) }
+                            onOpenCategory = { navController.navigate(Routes.category(it)) },
+                            onOpenStudio = { navController.navigate(Routes.STUDIO) },
+                            onOpenAudius = { navController.navigate(Routes.AUDIUS) }
                         )
                     }
                     composable(
@@ -209,6 +213,12 @@ private fun JskRootContent(container: AppContainer) {
                             title = entry.arguments?.getString("title").orEmpty(),
                             onBack = { navController.popBackStack() }
                         )
+                    }
+                    composable(Routes.STUDIO) {
+                        StudioScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable(Routes.AUDIUS) {
+                        AudiusScreen(onBack = { navController.popBackStack() })
                     }
                     composable(Routes.SETTINGS) {
                         SettingsScreen(onBack = { navController.popBackStack() })
