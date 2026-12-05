@@ -156,9 +156,13 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
             // --- pan position orbits the listener
             val pan = sin(lfoPhase).toFloat() // -1 = hard left, +1 = hard right
-            // Trailing ear is attenuated, leading ear boosted (equal-power panning).
-            targetGainL = cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
-            targetGainR = sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
+            // Equal-power panning, but clamped: at a hard pan the trailing ear
+            // would hit exactly zero, which sounds like a broken earbud rather
+            // than movement. A floor keeps both ears alive.
+            val gL = cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
+            val gR = sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
+            targetGainL = gL.coerceAtLeast(MIN_EAR_GAIN)
+            targetGainR = gR.coerceAtLeast(MIN_EAR_GAIN)
 
             // Smooth the gains to avoid zipper noise.
             gainL += (targetGainL - gainL) * glide
@@ -188,6 +192,11 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
         inputBuffer.position(inputBuffer.limit())
         output.flip()
+    }
+
+    private companion object {
+        /** Never drop a channel to silence; kept low so the effect still reads. */
+        const val MIN_EAR_GAIN = 0.18f
     }
 
     /** tanh-style soft limiter, cheap and symmetric. */

@@ -17,12 +17,14 @@ import kotlin.math.sin
  */
 class SpatialMathTest {
 
-    /** Equal-power pan: -1 hard left, +1 hard right. */
+    /** Mirrors the processor, including its floor so no ear is ever muted. */
+    private val minEarGain = 0.18f
+
     private fun gainLeft(pan: Float): Float =
-        cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
+        (cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f).coerceAtLeast(minEarGain)
 
     private fun gainRight(pan: Float): Float =
-        sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
+        (sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f).coerceAtLeast(minEarGain)
 
     @Test
     fun centreIsBalanced() {
@@ -78,6 +80,14 @@ class SpatialMathTest {
             assertTrue(pan >= -1f && pan <= 1f)
             phase += 0.01
         }
+    }
+
+    @Test
+    fun noEarIsEverSilent() {
+        // Regression: without the floor, a hard pan muted one ear completely.
+        val quietest = generateSequence(-1f) { it + 0.01f }.takeWhile { it <= 1f }
+            .minOf { minOf(gainLeft(it), gainRight(it)) }
+        assertTrue("quietest channel gain was $quietest", quietest >= minEarGain - 0.0001f)
     }
 
     @Test
