@@ -42,8 +42,17 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             active = field > 0.01f
         }
 
+    /**
+     * Whether the effect actually runs. Deliberately conservative: if the app
+     * crashes inside the audio thread it is restarted with 8D forced off, so a
+     * bad build can never leave someone with a permanently silent player.
+     */
     @Volatile
     private var active: Boolean = false
+
+    @Volatile
+    var forcedOff: Boolean = false
+        private set
 
     /** One full orbit around the head, in seconds. 12 s is calm, not seasick. */
     @Volatile
@@ -108,7 +117,14 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         wet = 0f
     }
 
-    override fun isActive(): Boolean = active
+    override fun isActive(): Boolean = active && !forcedOff
+
+    /** Called when playback has failed suspiciously often; disables the effect. */
+    fun emergencyDisable() {
+        forcedOff = true
+        active = false
+        intensity = 0f   // also flips `active` off through the setter
+    }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
@@ -198,8 +214,15 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             val outL = softClip(left * (1f - wet) + wetL * wet)
             val outR = softClip(right * (1f - wet) + wetR * wet)
 
-            output.putShort(toPcm16(outL))
-            output.putShort(toPcm16(if (isMono) (outL + outR) * 0.5f else outR))
+            // Exactly as many samples out as in. Writing two samples for a mono
+            // frame overflowed the output buffer and threw inside the audio
+            // thread, which on a device looks like playback simply dying.
+            if (isMono) {
+                output.putShort(toPcm16((outL + outR) * 0.5f))
+            } else {
+                output.putShort(toPcm16(outL))
+                output.putShort(toPcm16(outR))
+            }
 
             lfoPhase += angleStep
             if (lfoPhase >= 2.0 * PI) lfoPhase -= 2.0 * PI
