@@ -83,7 +83,7 @@ class LyricsApi(
         .replace(Regex("\\s+"), " ")
         .trim()
 
-    private fun String.enc(): String = encode()
+    private fun String.enc(): String = java.net.URLEncoder.encode(this, "UTF-8")
 
     private fun LrcEntry.toLyrics(): Lyrics {
         val synced = syncedLyrics

@@ -469,7 +469,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showLyrics) {
+    if (showLyrics && track != null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             // The area above the sheet dismisses it, which is what a tap there
             // should do anyway.
