@@ -71,13 +71,13 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var wet = 0f
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        // Critical: if the effect is off we must report "no opinion" or ExoPlayer
+        // drops the stream. It is never loaded when inactive anyway (the sink
+        // skips inactive processors), so no audio is lost.
+        if (!active) return AudioFormat.NOT_SET
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             // Anything other than 16-bit PCM (float output on some devices) would
             // need a second code path; bypass instead of producing noise.
-            return AudioFormat.NOT_SET
-        }
-        if (inputAudioFormat.channelCount != 2) {
-            // Mono has no stereo field to rotate. Bypass rather than fake it.
             return AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
@@ -113,39 +113,59 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) {
-            // Must still hand ownership back, or the sink stalls forever.
+            // Must still hand a buffer back, or the sink stalls forever.
             replaceOutputBuffer(0).flip()
             return
         }
 
-        val output = replaceOutputBuffer(size)
-        val shortBuffer = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-        val frames = shortBuffer.remaining() / channelCount
-
+        // ---- Bypass path -------------------------------------------------------
+        // When 8D is off (or the stream is a format we cannot process) the input
+        // is copied through unchanged. This used to be the source of "no audio":
+        // a half-right conversion silently produced nothing. A straight copy can
+        // never do that.
         val delaySamples = delayBufferL.size
-        if (delaySamples == 0) {
-            // Configure never ran (can happen on some devices); pass audio through.
-            output.put(inputBuffer)
+        if (!active || delaySamples == 0 || channelCount !in 1..2) {
+            val passthrough = replaceOutputBuffer(size)
+            passthrough.put(inputBuffer.duplicate())
             inputBuffer.position(inputBuffer.limit())
-            output.flip()
+            passthrough.flip()
             return
         }
 
-        val angleStep = (2.0 * PI) / (sampleRate * orbitSeconds).coerceAtLeast(1f)
+        // ---- 8D path -----------------------------------------------------------
+        // Everything is derived from the configured format. Byte order is handled
+        // explicitly so this works on big- and little-endian devices alike.
+        val bytesPerFrame = channelCount * BYTES_PER_SAMPLE
+        val frames = size / bytesPerFrame
+        if (frames <= 0) {
+            val passthrough = replaceOutputBuffer(size)
+            passthrough.put(inputBuffer.duplicate())
+            inputBuffer.position(inputBuffer.limit())
+            passthrough.flip()
+            return
+        }
+
+        val output = replaceOutputBuffer(size)
+        val source = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
+        val dest = output.duplicate().order(ByteOrder.nativeOrder())
+
+        val angleStep = (2.0 * PI) / (sampleRate.toDouble() * orbitSeconds.coerceAtLeast(1f))
         // A few milliseconds of Haas delay, scaled by intensity.
         val haasSamples = ((sampleRate * 0.004f) * intensity).toInt().coerceIn(1, delaySamples - 1)
         // How fast the smoothed gain follows the LFO.
         val glide = 1f / (sampleRate * 0.02f)
+        val isMono = channelCount == 1
 
         for (frame in 0 until frames) {
-            val left = shortBuffer.get() / 32768f
-            val right = shortBuffer.get() / 32768f
+            val first = source.getShort() / 32768f
+            // Mono has no stereo image to rotate; both sides start from the same
+            // sample so the orbit still produces useful movement.
+            val left = first
+            val right = if (isMono) first else source.getShort() / 32768f
 
-            // --- write the dry signal into the delay line
             delayBufferL[writeIndex] = left
             delayBufferR[writeIndex] = right
 
-            // --- read delayed samples for the trailing ear
             var readIndex = writeIndex - haasSamples
             if (readIndex < 0) readIndex += delaySamples
             val delayedL = delayBufferL[readIndex]
@@ -154,49 +174,50 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             writeIndex++
             if (writeIndex >= delaySamples) writeIndex = 0
 
-            // --- pan position orbits the listener
             val pan = sin(lfoPhase).toFloat() // -1 = hard left, +1 = hard right
-            // Equal-power panning, but clamped: at a hard pan the trailing ear
-            // would hit exactly zero, which sounds like a broken earbud rather
-            // than movement. A floor keeps both ears alive.
+            // Equal-power panning with a floor: without it a hard pan mutes one
+            // ear completely, which sounds like a dead earbud rather than motion.
             val gL = cos(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
             val gR = sin(((pan + 1f) * 0.25f).toDouble() * PI).toFloat() * 1.4f
             targetGainL = gL.coerceAtLeast(MIN_EAR_GAIN)
             targetGainR = gR.coerceAtLeast(MIN_EAR_GAIN)
 
-            // Smooth the gains to avoid zipper noise.
             gainL += (targetGainL - gainL) * glide
             gainR += (targetGainR - gainR) * glide
 
-            // --- crossfade the wet signal in/out
-            val targetWet = intensity
-            wet += (targetWet - wet) * glide
+            wet += (intensity - wet) * glide
 
-            // Left hears mostly the (possibly delayed) left, right likewise.
             val wetL = (0.45f * left + 0.55f * delayedL) * gainL
             val wetR = (0.45f * right + 0.55f * delayedR) * gainR
 
-            var outL = left * (1f - wet) + wetL * wet
-            var outR = right * (1f - wet) + wetR * wet
+            val outL = softClip(left * (1f - wet) + wetL * wet)
+            val outR = softClip(right * (1f - wet) + wetR * wet)
 
-            // Soft-clip so boosting cannot produce harsh digital clipping.
-            outL = softClip(outL)
-            outR = softClip(outR)
-
-            output.putShort((outL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-            output.putShort((outR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+            dest.putShort(toPcm16(outL))
+            dest.putShort(toPcm16(if (isMono) (outL + outR) * 0.5f else outR))
 
             lfoPhase += angleStep
             if (lfoPhase >= 2.0 * PI) lfoPhase -= 2.0 * PI
+        }
+
+        // Any trailing bytes (a partial frame from the decoder) are passed
+        // through rather than dropped, so the byte count always matches.
+        if (output.position() < size) {
+            dest.put(source)
         }
 
         inputBuffer.position(inputBuffer.limit())
         output.flip()
     }
 
+    private fun toPcm16(value: Float): Short =
+        (value.coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+
+
     private companion object {
         /** Never drop a channel to silence; kept low so the effect still reads. */
         const val MIN_EAR_GAIN = 0.18f
+        const val BYTES_PER_SAMPLE = 2
     }
 
     /** tanh-style soft limiter, cheap and symmetric. */

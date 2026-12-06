@@ -25,11 +25,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val exoPlayer = ExoPlayer.Builder(this)
-            // Renderers built with our 8D processor inside the audio sink.
-            .setRenderersFactory(
-                JskRenderersFactory(this, (application as JskApp).container.player.spatial)
-            )
+        // The 8D processor is always part of the chain, because Media3 skips an
+        // *inactive* processor entirely and toggling must not need a restart.
+        // When 8D is off the processor copies its input byte for byte, so the
+        // audio path is equivalent to stock ExoPlayer.
+        val container = (application as JskApp).container
+        val builder = ExoPlayer.Builder(this)
+            .setRenderersFactory(JskRenderersFactory(this, container.player.spatial))
+        val exoPlayer = builder
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
