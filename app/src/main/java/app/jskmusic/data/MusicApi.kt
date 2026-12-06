@@ -30,7 +30,9 @@ class MusicApi(
     private val settings: SettingsStore,
     private val cache: TrackCache,
     private val baseUrl: String = BuildConfig.API_BASE,
-    val audius: AudiusApi = AudiusApi()
+    val audius: AudiusApi = AudiusApi(),
+    val archive: ArchiveApi = ArchiveApi(),
+    val lyrics: LyricsApi = LyricsApi()
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -229,15 +231,47 @@ class MusicApi(
      * A category as a full, paged screen rather than the 12-card carousel on
      * home. Pages are fetched on demand so the list never runs dry.
      */
+    /**
+     * A category page.
+     *
+     * The upstream search only serves about 30 results per query, so a single
+     * query can never fill an endless list. Each page therefore walks to a
+     * *different* query in the shelf's pool and offsets into it, which multiplies
+     * the available depth instead of re-requesting the same 30 songs.
+     */
     suspend fun categoryTracks(title: String, page: Int): List<Track> {
         val shelf = SHELF_QUERIES.firstOrNull { it.title.equals(title, ignoreCase = true) }
-        // Later pages walk to a different query in the shelf's pool, so a category
-        // has genuinely fresh songs deeper in rather than the same ten again.
-        val query = shelf?.queryForPage(page) ?: title.lowercase()
-        val fetched = runCatching { searchSongs(query, page = page, limit = 30) }
-            .getOrDefault(emptyList())
-        // De-duplicate inside the page and shuffle so repeated visits differ.
-        return fetched.distinctBy { it.id }.shuffled()
+        val queries = shelf?.queries ?: listOf(title.lowercase())
+
+        // Two different queries per page, so one page is not just one 30-song slot.
+        val primary = queries[page.mod(queries.size)]
+        val secondary = queries[(page + 1).mod(queries.size)]
+        val upstreamPage = if (shelf == null) page else page / queries.size
+
+        return coroutineScope {
+            val first = async {
+                runCatching { searchSongs(primary, page = upstreamPage, limit = 50) }
+                    .getOrDefault(emptyList())
+            }
+            val second = async {
+                runCatching { searchSongs(secondary, page = upstreamPage, limit = 50) }
+                    .getOrDefault(emptyList())
+            }
+            val merged = (first.await() + second.await()).distinctBy { it.id }
+
+            // If search has nothing left for this pairing, widen to the artist /
+            // album catalogue so a category never simply stops.
+            if (merged.size < 10) {
+                val extra = runCatching {
+                    searchAlbums(primary, limit = 10).flatMap { album ->
+                        runCatching { album(album.id).tracks }.getOrDefault(emptyList())
+                    }
+                }.getOrDefault(emptyList())
+                (merged + extra).distinctBy { it.id }.shuffled()
+            } else {
+                merged.shuffled()
+            }
+        }
     }
 
     /** Language tab as a paged screen. */
@@ -284,6 +318,14 @@ class MusicApi(
 
     suspend fun audiusSearch(query: String): List<Track> = audius.search(query)
 
+    suspend fun archiveShelves(): Map<String, List<Track>> = coroutineScope {
+        ArchiveApi.SHELVES.map { (title, query) ->
+            async { title to archive.shelf(query, limit = 12) }
+        }.associate { it.await() }
+    }
+
+    suspend fun archiveSearch(query: String): List<Track> = archive.search(query)
+
     suspend fun song(id: String): Track? {
         val body = get("/api/songs/$id")
         return json.decodeFromString<Envelope<SongDto>>(body).data?.toTrack()
@@ -325,6 +367,10 @@ class MusicApi(
         cache.localUri(track.id)?.let { return it }
         // Audius signed URLs expire, so prefer a freshly minted one over the one
         // that travelled with the list.
+        if (track.source == MusicSource.ARCHIVE) {
+            // Archive URLs are stable and unsigned; nothing to re-mint.
+            return track.streamUrl
+        }
         if (track.source == MusicSource.AUDIUS) {
             val id = track.id.removePrefix("audius:")
             return audius.streamUrl(id) ?: track.streamUrl
@@ -347,6 +393,11 @@ class MusicApi(
     /** Several playable URLs at once — cheaper than one request per track. */
     suspend fun resolveStreams(tracks: List<Track>): Map<String, String> {
         val cached = tracks.mapNotNull { t -> cache.localUri(t.id)?.let { t.id to it } }.toMap()
+
+        // Archive URLs are static, so they need no extra lookup at all.
+        val archiveReady = tracks
+            .filter { it.source == MusicSource.ARCHIVE && !cached.containsKey(it.id) && !it.streamUrl.isNullOrBlank() }
+            .associate { it.id to it.streamUrl!! }
 
         // Audius tracks are resolved one by one (their URLs are signed per track).
         val audiusTracks = tracks.filter { it.source == MusicSource.AUDIUS && !cached.containsKey(it.id) }
@@ -397,7 +448,7 @@ class MusicApi(
         streamLock.withLock {
             fetched.forEach { (id, url) -> streamCache[id] = url }
         }
-        return known + fetched + audiusResolved
+        return known + fetched + audiusResolved + archiveReady
     }
 
     internal companion object {

@@ -26,6 +26,7 @@ object Routes {
     const val CATEGORY = "category/{title}"
     const val STUDIO = "studio"
     const val AUDIUS = "audius"
+    const val ARCHIVE = "archive"
 
     fun search(query: String? = null): String =
         if (query.isNullOrBlank()) "search" else "search?q=${Uri.encode(query)}"

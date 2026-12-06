@@ -25,11 +25,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val exoPlayer = ExoPlayer.Builder(this)
-            // Renderers built with our 8D processor inside the audio sink.
-            .setRenderersFactory(
-                JskRenderersFactory(this, (application as JskApp).container.player.spatial)
-            )
+        // The 8D processor is always part of the chain, because Media3 skips an
+        // *inactive* processor entirely and toggling must not need a restart.
+        // When 8D is off the processor copies its input byte for byte, so the
+        // audio path is equivalent to stock ExoPlayer.
+        val container = (application as JskApp).container
+        val builder = ExoPlayer.Builder(this)
+            .setRenderersFactory(JskRenderersFactory(this, container.player.spatial))
+        val exoPlayer = builder
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -54,6 +57,28 @@ class PlaybackService : MediaSessionService() {
 
         // A device that refuses the session (rare DSP/session conflicts) must not
         // take the whole process down; playback simply stays unavailable.
+        //
+        // The watchdog watches for a *burst* of failures and, if one happens,
+        // permanently disables the 8D stage. Safer than shipping an effect that
+        // can silence the app: with the effect off the audio path is stock
+        // ExoPlayer. A single bad track does not trip it.
+        exoPlayer.addListener(object : Player.Listener {
+            private val watchdog = PlaybackWatchdog(threshold = 3)
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (watchdog.recordFailure(System.currentTimeMillis())) {
+                    Log.w("PlaybackService", "Disabling 8D after ${watchdog.failureCount} failures")
+                    container.player.spatial.emergencyDisable()
+                    container.settings.setSpatialEnabled(false)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Audio actually coming out means the burst is over.
+                if (isPlaying) watchdog.recordSuccess()
+            }
+        })
+
         mediaSession = runCatching {
             MediaSession.Builder(this, exoPlayer)
                 .setSessionActivity(openAppIntent())

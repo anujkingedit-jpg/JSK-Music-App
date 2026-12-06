@@ -29,6 +29,7 @@ data class Track(
     val durationMs: Long get() = durationSec * 1000L
 
     val isAudius: Boolean get() = source == MusicSource.AUDIUS
+    val isArchive: Boolean get() = source == MusicSource.ARCHIVE
 }
 
 /**
@@ -40,7 +41,8 @@ data class Track(
 @Serializable
 enum class MusicSource(val label: String) {
     JIOSAAVN("JioSaavn"),
-    AUDIUS("Audius")
+    AUDIUS("Audius"),
+    ARCHIVE("Internet Archive")
 }
 
 @Serializable

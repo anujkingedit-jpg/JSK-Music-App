@@ -25,7 +25,8 @@ subscriptions, no paywalls: every feature is available to everyone.
 | **Offline** | Songs are cached to disk as you play them; animated download button in every ⋮ menu and on every album/playlist row (ring while fetching, pop-in check when done); cache size limit + one-tap clear; Offline tab in Library |
 | **8D audio** | A real spatialiser in the audio pipeline: Haas delay plus per-ear gain sweeps the stereo image around your head. Adjustable strength and orbit speed, toggle from the player, any song's ⋮ menu, or the Studio |
 | **Studio** | One screen for live sound shaping — 8D, five-band equaliser with presets, bass, mono downmix for single-earbud listening, and output gain with soft limiting |
-| **Two catalogues** | JioSaavn for the mainstream Indian catalogue and **Audius** for a genuinely open, artist-uploaded one — the Audius API is public and key-free, so it is a legitimate second source rather than a mirror. Search queries both at once |
+| **Three catalogues** | JioSaavn for the mainstream Indian catalogue, **Audius** for a genuinely open, artist-uploaded one, and **Internet Archive** for public-domain and openly licensed recordings. All three are public and key-free, so they are legitimate sources rather than mirrors. Search queries all three at once |
+| **Lyrics** | Time-synced lyrics from [LRCLIB](https://lrclib.net) in the player: the current line highlights and follows the song, or the text is plain and scrollable when the database has no timings |
 | **Equalizer** | Real 5-band Android equalizer with 8 presets, bass boost and per-band sliders (Settings) |
 | **Autoplay radio** | Endless playback: similar songs are queued automatically when the queue runs out, plus a manual "Start song radio" per track |
 | **Speed & sharing** | 0.5x–2x playback speed, share a real song link (not just text) |
@@ -40,10 +41,20 @@ subscriptions, no paywalls: every feature is available to everyone.
 | --- | --- | --- |
 | JioSaavn (via [saavnx](https://saavnx.vercel.app/docs)) | Mainstream Indian and international music | Public GET endpoints, no account |
 | [Audius](https://audius.co) | Artist-uploaded, independent and electronic music | Official public API (`api.audius.co/v1`), no key, no login |
+| [Internet Archive](https://archive.org) | Concerts, jazz, classical, 78rpm and radio archives | Open `advancedsearch.php` + `/metadata`, no key. Only items that are out of copyright or openly licensed are surfaced, and stream-only items are skipped |
+| [LRCLIB](https://lrclib.net) | Lyrics (plain and time-synced) | Open `/api/search` and `/api/get`, no key, no login |
 
 Track ids are namespaced (`audius:<id>`) so the two catalogues can never collide in your library,
 downloads or queue. If one source is unreachable the rest of the app keeps working — Audius
 results still appear in search when JioSaavn fails, and vice versa.
+
+### Why categories keep going
+
+The upstream song search only ever returns about 30 results per query, which is
+why a category used to stop at roughly 30 songs. Each category now walks a pool of
+different queries instead of re-requesting the same one, pulls two of them per
+page, and falls back to the album catalogue when the search pool runs dry. The
+list keeps growing as you scroll instead of repeating the same opening page.
 
 ## 8D audio: how it works
 
@@ -73,7 +84,7 @@ cases, so a regression fails CI before it reaches a device.
 
 | Home | Search | Now playing |
 | --- | --- | --- |
-| Greeting, quick tiles, language picks (Hindi/Punjabi/Tamil/…), trending, category grid and mood carousels | Debounced global search with language filters, result counts, recent searches and an inline player | Full-bleed artwork, scrubber, speed, shuffle/repeat, like, radio, queue sheet, sleep timer, share |
+| Greeting, quick tiles (Studio / Audius / Archive), language picks (Hindi/Punjabi/Tamil/…), trending, category grid and mood carousels | Debounced global search with language filters, result counts, recent searches and an inline player | Full-bleed artwork, scrubber, speed, shuffle/repeat, like, radio, queue sheet, sleep timer, share, lyrics |
 
 | Library | Settings | Album |
 | --- | --- | --- |
