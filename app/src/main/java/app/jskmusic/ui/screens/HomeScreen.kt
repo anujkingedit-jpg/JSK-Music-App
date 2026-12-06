@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
@@ -95,6 +96,7 @@ fun HomeScreen(
     onOpenCategory: (String) -> Unit,
     onOpenStudio: () -> Unit,
     onOpenAudius: () -> Unit,
+    onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val container = LocalAppContainer.current
@@ -253,7 +255,8 @@ fun HomeScreen(
                 // which is clearer feedback than a pill over the list.
                 onToggleSpatial = { player.toggleSpatial() },
                 onOpenStudio = onOpenStudio,
-                onOpenAudius = onOpenAudius
+                onOpenAudius = onOpenAudius,
+                onOpenArchive = onOpenArchive
             )
         }
 
@@ -594,7 +597,8 @@ private fun QuickTiles(
     spatialEnabled: Boolean,
     onToggleSpatial: () -> Unit,
     onOpenStudio: () -> Unit,
-    onOpenAudius: () -> Unit
+    onOpenAudius: () -> Unit,
+    onOpenArchive: () -> Unit
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -637,6 +641,13 @@ private fun QuickTiles(
                 modifier = Modifier.weight(1f),
                 accent = false,
                 onClick = onOpenAudius
+            )
+            QuickTile(
+                label = "Archive\npublic",
+                icon = { Icon(Icons.Rounded.Waves, null, tint = JskColors.TextPrimary) },
+                modifier = Modifier.weight(1f),
+                accent = false,
+                onClick = onOpenArchive
             )
         }
         if (recent.isNotEmpty()) {
