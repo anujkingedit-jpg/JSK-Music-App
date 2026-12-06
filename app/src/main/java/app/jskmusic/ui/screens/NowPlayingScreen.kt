@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -79,6 +80,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
 
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
 
     // Local confirmation message (kept simple instead of wiring a SnackbarHost
@@ -346,6 +348,11 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconAction(
+                    icon = Icons.Rounded.Article,
+                    contentDescription = "Lyrics",
+                    onClick = { showLyrics = true }
+                )
+                IconAction(
                     icon = Icons.Rounded.Bedtime,
                     active = state.sleepTimerEndsAt > 0,
                     contentDescription = "Sleep timer",
@@ -460,6 +467,23 @@ fun NowPlayingScreen(onBack: () -> Unit) {
             library = library,
             onDismiss = { showQueue = false }
         )
+    }
+
+    if (showLyrics) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            // The area above the sheet dismisses it, which is what a tap there
+            // should do anyway.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable { showLyrics = false }
+            )
+            LyricsSheet(
+                track = track,
+                positionMs = state.positionMs,
+                onDismiss = { showLyrics = false }
+            )
+        }
     }
 
     if (showSleep) {

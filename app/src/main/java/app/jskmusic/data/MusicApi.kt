@@ -31,7 +31,8 @@ class MusicApi(
     private val cache: TrackCache,
     private val baseUrl: String = BuildConfig.API_BASE,
     val audius: AudiusApi = AudiusApi(),
-    val archive: ArchiveApi = ArchiveApi()
+    val archive: ArchiveApi = ArchiveApi(),
+    val lyrics: LyricsApi = LyricsApi()
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
