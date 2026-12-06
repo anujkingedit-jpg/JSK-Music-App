@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,12 +56,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.jskmusic.BuildConfig
 import app.jskmusic.ui.components.copyToClipboard
 import app.jskmusic.data.CrashLog
 import app.jskmusic.data.AudioQuality
+import app.jskmusic.data.SourceHealth
 import app.jskmusic.data.EqPreset
 import app.jskmusic.ui.LocalAppContainer
 import app.jskmusic.ui.components.BackBar
@@ -81,6 +85,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
 
     var confirmClear by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var health by remember { mutableStateOf<List<SourceHealth.Result>>(emptyList()) }
+    val scope = rememberCoroutineScope()
 
     LazyColumn(
         modifier = Modifier
@@ -330,11 +337,75 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        // ------------------------------------------------------ sources
+        item {
+            SettingsSection(title = "Music sources", icon = Icons.Rounded.Cloud) {
+                Text(
+                    "Every source is free and needs no login. If one is empty, " +
+                        "run a check — it reports what actually went wrong instead " +
+                        "of guessing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JskColors.TextSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                TextButton(
+                    onClick = {
+                        if (!checking) {
+                            checking = true
+                            scope.launch {
+                                health = container.health.checkAll()
+                                checking = false
+                            }
+                        }
+                    },
+                    enabled = !checking
+                ) {
+                    Text(
+                        if (checking) "Checking…" else "Check API connections",
+                        color = JskColors.Accent
+                    )
+                }
+                health.forEach { result ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        val colour = when (result.status) {
+                            SourceHealth.Result.Status.OK -> Color(0xFF4CD964)
+                            SourceHealth.Result.Status.TIMED_OUT -> Color(0xFFFFB020)
+                            SourceHealth.Result.Status.FAILED -> Color(0xFFFF5A5A)
+                        }
+                        Box(
+                            Modifier
+                                .padding(top = 5.dp, end = 8.dp)
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(colour)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                result.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = JskColors.TextPrimary
+                            )
+                            Text(
+                                result.detail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JskColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // ------------------------------------------------------ about
         item {
             SettingsSection(title = "About", icon = Icons.Rounded.LibraryMusic) {
                 StatRow("Version", BuildConfig.VERSION_NAME)
-                StatRow("Catalogue", "JioSaavn")
+                StatRow("Catalogues", "JioSaavn, Audius, Archive")
                 StatRow("Login required", "No")
                 StatRow("Premium tier", "There isn't one")
                 Spacer(Modifier.height(10.dp))

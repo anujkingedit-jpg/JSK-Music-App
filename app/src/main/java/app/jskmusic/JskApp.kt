@@ -6,6 +6,7 @@ import app.jskmusic.data.AudioDownloader
 import app.jskmusic.data.HomeStore
 import app.jskmusic.data.LibraryStore
 import app.jskmusic.data.MusicApi
+import app.jskmusic.data.SourceHealth
 import app.jskmusic.data.SearchHistory
 import app.jskmusic.data.SettingsStore
 import app.jskmusic.data.TrackCache
@@ -20,6 +21,7 @@ class AppContainer(context: Context) {
     val cache: TrackCache by lazy { TrackCache(appContext, settings) }
     val downloader: AudioDownloader by lazy { AudioDownloader(cache, settings) }
     val api: MusicApi by lazy { MusicApi(appContext.cacheDir, settings, cache) }
+    val health: SourceHealth by lazy { SourceHealth(api) }
     val library: LibraryStore by lazy { LibraryStore(appContext) }
     val history: SearchHistory by lazy { SearchHistory(appContext) }
     val home: HomeStore by lazy { HomeStore(appContext, api) }

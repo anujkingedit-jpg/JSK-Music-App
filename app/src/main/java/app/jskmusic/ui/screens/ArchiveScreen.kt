@@ -57,8 +57,11 @@ fun ArchiveScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    var attempt by remember { mutableStateOf(0) }
+
+    LaunchedEffect(attempt) {
         loading = true
+        failed = false
         val fetched = container.api.archiveShelves()
         failed = fetched.values.all { it.isEmpty() }
         shelves = fetched
@@ -116,13 +119,31 @@ fun ArchiveScreen(onBack: () -> Unit) {
 
         if (failed && !loading) {
             item {
-                Text(
-                    "The Archive is not responding right now. Your other sources still work.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = JskColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(24.dp)
-                )
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "Could not load the Archive.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = JskColors.TextPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Your other sources still work. Settings → Music sources " +
+                            "reports the exact reason.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JskColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Try again",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = JskColors.Accent,
+                        modifier = Modifier.pressScale(0.96f) { attempt++ }.padding(8.dp)
+                    )
+                }
             }
         }
 
