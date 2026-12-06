@@ -57,18 +57,25 @@ class PlaybackService : MediaSessionService() {
 
         // A device that refuses the session (rare DSP/session conflicts) must not
         // take the whole process down; playback simply stays unavailable.
-        // Watches for repeated audio failures and permanently disables the 8D
-        // stage if they happen. Safer than shipping an effect that can silence
-        // the app: with the effect off the audio path is stock ExoPlayer.
+        //
+        // The watchdog watches for a *burst* of failures and, if one happens,
+        // permanently disables the 8D stage. Safer than shipping an effect that
+        // can silence the app: with the effect off the audio path is stock
+        // ExoPlayer. A single bad track does not trip it.
         exoPlayer.addListener(object : Player.Listener {
-            private var failures = 0
+            private val watchdog = PlaybackWatchdog(threshold = 3)
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                failures++
-                if (failures >= 3) {
-                    Log.w("PlaybackService", "Disabling 8D after $failures failures")
+                if (watchdog.recordFailure(System.currentTimeMillis())) {
+                    Log.w("PlaybackService", "Disabling 8D after ${watchdog.failureCount} failures")
                     container.player.spatial.emergencyDisable()
                     container.settings.setSpatialEnabled(false)
                 }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Audio actually coming out means the burst is over.
+                if (isPlaying) watchdog.recordSuccess()
             }
         })
 
