@@ -35,6 +35,11 @@ class LyricsApi(
                 .getOrNull()
         }
 
+    /** Throwing round trip for the in-app connection check. */
+    suspend fun probe(): Int = withContext(Dispatchers.IO) {
+        json.decodeFromString<List<LrcEntry>>(fetch("$baseUrl/api/search?q=kesariya&limit=1")).size
+    }
+
     private fun search(title: String, artist: String, durationSec: Int): Lyrics? {
         // 1. Exact match endpoint — cheap and accurate when it hits.
         val exact = buildString {

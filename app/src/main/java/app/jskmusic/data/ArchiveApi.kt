@@ -2,9 +2,14 @@ package app.jskmusic.data
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,11 +28,17 @@ import java.util.concurrent.TimeUnit
  *  1. `advancedsearch.php` to find items (JSON, no key)
  *  2. `/metadata/{identifier}` to list that item's audio files
  *  3. stream the MP3 derivative directly
+ *
+ * **Parsing is deliberately manual.** Archive metadata is not strictly typed:
+ * `creator` is a string for one item and an array for the next, durations are
+ * strings, numbers or `"01:12:01"`, and half the catalogue has no audio files at
+ * all. Strict data-class decoding throws on the first of those and takes the
+ * whole screen down with it, so every field is read defensively instead.
  */
 class ArchiveApi(
     private val baseUrl: String = DEFAULT_BASE
 ) {
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -38,7 +49,13 @@ class ArchiveApi(
     private val base = baseUrl.trimEnd('/').toHttpUrl()
 
     private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Accept", "application/json").build()
+        val request = Request.Builder()
+            .url(url)
+            // Some networks route archive.org through a proxy that answers HTML
+            // unless JSON is explicitly requested.
+            .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
+            .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw ApiException(response.code, "Archive ${response.code}")
             response.body?.string() ?: throw ApiException(0, "Empty Archive response")
@@ -46,137 +63,173 @@ class ArchiveApi(
     }
 
     /**
-     * Find tracks for a query. Each result is one *item*, expanded to the audio
-     * files inside it, because one item can hold a whole concert or album.
+     * Find tracks for a query.
+     *
+     * Ask for more items than needed: many hits are untitled uploads, stream-only
+     * or have no MP3, so the first row is rarely a playable song. Expanding a few
+     * in parallel keeps the shelf full without a slow serial walk.
      */
     suspend fun search(query: String, limit: Int = 15): List<Track> = runCatching {
-        val q = "(${query.encodeQuery()}) AND mediatype:(audio) AND collection:(audio_music OR etree OR audio_bookspoetry OR opensource_audio)"
+        val cleaned = query.asArchiveQuery()
+        if (cleaned.isBlank()) return emptyList()
+
+        val q = "($cleaned) AND mediatype:(audio) AND collection:($COLLECTIONS)"
         val url = base.newBuilder()
             .addPathSegments("advancedsearch.php")
             .addQueryParameter("q", q)
             .addQueryParameter("fl[]", "identifier")
             .addQueryParameter("fl[]", "title")
             .addQueryParameter("fl[]", "creator")
-            .addQueryParameter("rows", limit.toString())
+            .addQueryParameter("rows", (limit * 3).coerceIn(12, 60).toString())
             .addQueryParameter("page", "1")
             .addQueryParameter("output", "json")
             .build()
             .toString()
 
-        val docs = json.decodeFromString<SearchResponse>(getJson(url)).response?.docs.orEmpty()
-        docs.mapNotNull { doc -> runCatching { expand(doc) }.getOrNull() }
-            .filter { it.isNotEmpty() }
-            .flatten()
-            .distinctBy { it.id }
-            .take(limit)
-    }.onFailure { Log.w(TAG, "search failed", it) }.getOrDefault(emptyList())
+        val docs = json.parseToJsonElement(getJson(url))
+            .asResponseDocs()
+
+        val expanded = coroutineScope {
+            docs.map { doc -> async { runCatching { expand(doc) }.getOrDefault(emptyList()) } }
+                .flatMap { it.await() }
+        }
+        expanded.distinctBy { it.id }.take(limit)
+    }.onFailure { Log.w(TAG, "search failed for '$query'", it) }
+        .getOrDefault(emptyList())
+
+    /**
+     * A minimal, *throwing* round trip used by the in-app connection check.
+     * Unlike [search] it does not swallow failures, so the check can report the
+     * real reason instead of "no results".
+     */
+    suspend fun probe(): Int {
+        val url = base.newBuilder()
+            .addPathSegments("advancedsearch.php")
+            .addQueryParameter("q", "jazz AND mediatype:(audio) AND collection:($COLLECTIONS)")
+            .addQueryParameter("fl[]", "identifier")
+            .addQueryParameter("rows", "3")
+            .addQueryParameter("output", "json")
+            .build()
+            .toString()
+        return json.parseToJsonElement(getJson(url)).asResponseDocs().size
+    }
 
     /** Curated shelves: each is a query that reliably returns real music. */
     suspend fun shelf(query: String, limit: Int = 20): List<Track> = search(query, limit)
 
     /** Turn one search hit into playable tracks by reading its file list. */
-    private suspend fun expand(doc: SearchDoc): List<Track> {
+    private suspend fun expand(doc: JsonObject): List<Track> {
+        val identifier = JsonText.primitive(doc["identifier"]) ?: return emptyList()
+        if (identifier.isBlank()) return emptyList()
+
         val meta = runCatching {
-            json.decodeFromString<MetadataResponse>(getJson("$baseUrl/metadata/${doc.identifier}"))
+            json.parseToJsonElement(getJson("$baseUrl/metadata/$identifier")).jsonObject
         }.getOrNull() ?: return emptyList()
 
-        // Some items are streaming-only. Respect that instead of offering a
-        // download that will 403.
-        if (meta.metadata?.accessRestricted == "true") return emptyList()
+        val metadata = meta["metadata"]?.let { runCatching { it.jsonObject }.getOrNull() }
 
-        val audioFiles = meta.files.orEmpty()
-            .filter { file ->
-                val name = file.name.lowercase()
-                // Prefer MP3 derivatives: FLAC/WAV originals are enormous, and the
-                // player has no reason to pull 400 MB for one track.
-                name.endsWith(".mp3") && !name.startsWith("_") && file.name !in SKIP_FILES
-            }
-            .take(MAX_TRACKS_PER_ITEM)
+        // Respect stream-only items instead of offering a download that 403s.
+        val restricted = JsonText.bool(metadata?.get("access-restricted-item")) == true ||
+            JsonText.strings(metadata?.get("collection"))
+                .any { it.equals("stream_only", ignoreCase = true) }
+        if (restricted) return emptyList()
 
-        return audioFiles.mapNotNull { file ->
-            val url = "$baseUrl/download/${doc.identifier}/${file.name.encodePath()}"
+        val files = meta["files"]?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
+
+        val audio = files.mapNotNull { element ->
+            val file = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val name = JsonText.primitive(file["name"]) ?: return@mapNotNull null
+            val lower = name.lowercase()
+            // Prefer MP3 derivatives: FLAC/WAV originals are enormous and the
+            // player has no reason to pull 400 MB for one track. Items uploaded
+            // without an extension are accepted when the format says MP3.
+            val format = JsonText.primitive(file["format"])?.lowercase().orEmpty()
+            val playable = lower.endsWith(".mp3") ||
+                (!lower.contains('.') && format.contains("mp3"))
+            if (!playable) return@mapNotNull null
+            if (lower.startsWith("_") || lower.startsWith(".")) return@mapNotNull null
+            if (lower.endsWith("_files.xml") || lower.contains("meta.xml")) return@mapNotNull null
+            file
+        }.take(MAX_TRACKS_PER_ITEM)
+
+        val album = JsonText.string(metadata?.get("title"))
+            ?: JsonText.string(doc["title"])
+            ?: identifier
+        val creator = JsonText.joined(metadata?.get("creator"))
+            ?: JsonText.joined(doc["creator"])
+            ?: "Internet Archive"
+        val year = JsonText.string(metadata?.get("date"))?.take(4)?.takeIf { it.length == 4 }
+
+        return audio.mapNotNull { file ->
+            val name = JsonText.primitive(file["name"]) ?: return@mapNotNull null
             Track(
-                id = "archive:${doc.identifier}/${file.name}",
-                title = TextSanitizer.clean(file.title ?: file.name.removeSuffix(".mp3")),
-                artists = TextSanitizer.clean(doc.creator ?: meta.metadata?.creator ?: "Internet Archive"),
-                album = TextSanitizer.clean(doc.title ?: meta.metadata?.title ?: "Internet Archive"),
-                durationSec = parseLength(file.length),
-                imageUrl = "$baseUrl/services/img/${doc.identifier}",
-                streamUrl = url,
-                shareUrl = "$baseUrl/details/${doc.identifier}",
+                id = "archive:$identifier/$name",
+                title = TextSanitizer.clean(
+                    JsonText.string(file["title"]) ?: name.substringBeforeLast('.')
+                ).ifBlank { name.substringBeforeLast('.') },
+                artists = TextSanitizer.clean(creator),
+                album = TextSanitizer.clean(album),
+                durationSec = parseLength(JsonText.string(file["length"])),
+                imageUrl = "$baseUrl/services/img/$identifier",
+                // Fire a rewrite: /download/ 302s to a data node, and going
+                // straight to the canonical path avoids two extra round trips
+                // on a phone connection.
+                streamUrl = "$baseUrl/download/$identifier/${name.encodePath()}",
+                shareUrl = "$baseUrl/details/$identifier",
                 language = "English",
-                year = meta.metadata?.date?.take(4),
+                year = year,
                 source = MusicSource.ARCHIVE
             )
         }
     }
 
-    /** Archive durations come as "01:12:01" or "4320.93". Handle both. */
+    /** Pulls `response.docs[]` out of a search payload, whatever else it holds. */
+    private fun JsonElement.asResponseDocs(): List<JsonObject> = runCatching {
+        jsonObject["response"]?.jsonObject?.get("docs")?.jsonArray
+            ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+    }.getOrNull().orEmpty()
+
+    /** Archive durations come as "01:12:01", "4320.93" or 4320. */
     private fun parseLength(raw: String?): Int {
         if (raw.isNullOrBlank()) return 0
         return if (raw.contains(":")) {
-            raw.split(":").mapNotNull { it.toIntOrNull() }
+            raw.split(":").mapNotNull { it.trim().toIntOrNull() }
                 .fold(0) { acc, part -> acc * 60 + part }
         } else {
             raw.toDoubleOrNull()?.toInt() ?: 0
         }
     }
 
-    private fun String.encodeQuery(): String =
-        replace(Regex("([^A-Za-z0-9 ])"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** Archive's own query syntax chokes on quotes and operators. */
+    private fun String.asArchiveQuery(): String =
+        replace(Regex("[\"^~:()\\[\\]{}]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     private fun String.encodePath(): String = replace(" ", "%20").replace("#", "%23")
 
     companion object {
         private const val TAG = "ArchiveApi"
         const val DEFAULT_BASE = "https://archive.org"
-        private const val MAX_TRACKS_PER_ITEM = 8
+        private const val MAX_TRACKS_PER_ITEM = 10
+        private const val USER_AGENT = "JSKMusic/1.0 (Android; +https://github.com/jagat764/JSK-Music-App)"
 
-        /** Non-music files the Archive keeps alongside audio. */
-        private val SKIP_FILES = setOf("files.xml", "meta.xml", "meta.sqlite")
+        /**
+         * Collections that actually contain music. Deliberately excludes the
+         * unmoderated `opensource_audio` dump, which is mostly silence tests and
+         * stray uploads with no audio files at all.
+         */
+        const val COLLECTIONS = "audio_music OR etree OR netlabels OR 78rpm OR georgeblood"
 
         /** Shelves shown on the Archive screen: title to search query. */
         val SHELVES = listOf(
             "Jazz Archives" to "jazz",
             "Classical" to "classical piano",
             "Live Concerts" to "live concert",
-            "Blues" to "blues",
+            "Blues" to "blues guitar",
             "Folk" to "folk music",
-            "Radio Archive" to "old time radio music"
+            "Old-Time Radio" to "old time radio show"
         )
     }
 }
-
-@Serializable
-private data class SearchResponse(val response: SearchBody? = null)
-
-@Serializable
-private data class SearchBody(val docs: List<SearchDoc>? = null)
-
-@Serializable
-private data class SearchDoc(
-    val identifier: String = "",
-    val title: String? = null,
-    val creator: String? = null
-)
-
-@Serializable
-private data class MetadataResponse(
-    val metadata: ArchiveMeta? = null,
-    val files: List<ArchiveFile>? = null
-)
-
-@Serializable
-private data class ArchiveMeta(
-    val title: String? = null,
-    val creator: String? = null,
-    val date: String? = null,
-    @kotlinx.serialization.SerialName("access-restricted-item") val accessRestricted: String? = null
-)
-
-@Serializable
-private data class ArchiveFile(
-    val name: String = "",
-    val title: String? = null,
-    val length: String? = null
-)

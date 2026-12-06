@@ -45,23 +45,42 @@ class AudiusApi(
 
     private val base = baseUrl.trimEnd('/').toHttpUrl()
 
+    /**
+     * Hosts to try, in order. `api.audius.co` is the stable discovery host, but
+     * Audius also publishes content-node API hosts and the discovery host has
+     * outages. Retrying against a second host is the difference between "the
+     * Audius tab is empty" and "it works".
+     */
+    private val hosts: List<HttpUrl> = HOSTS.mapNotNull { runCatching { it.toHttpUrl() }.getOrNull() }
+
     private suspend fun getJson(path: String, params: Map<String, String> = emptyMap()): String =
         withContext(Dispatchers.IO) {
-            val url = base.newBuilder().apply {
-                path.trim('/').split('/').filter { it.isNotBlank() }.forEach { addPathSegment(it) }
-                addQueryParameter("app_name", APP_NAME)
-                params.forEach { (k, v) -> addQueryParameter(k, v) }
-            }.build()
+            var last: Exception? = null
+            for (host in hosts) {
+                val url = host.newBuilder().apply {
+                    path.trim('/').split('/').filter { it.isNotBlank() }.forEach { addPathSegment(it) }
+                    addQueryParameter("app_name", APP_NAME)
+                    params.forEach { (k, v) -> addQueryParameter(k, v) }
+                }.build()
 
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .build()
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", USER_AGENT)
+                    .build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw ApiException(response.code, "Audius ${response.code}")
-                response.body?.string() ?: throw ApiException(0, "Empty Audius response")
+                val body = runCatching {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) throw ApiException(response.code, "Audius ${response.code}")
+                        response.body?.string() ?: throw ApiException(0, "Empty Audius response")
+                    }
+                }.onFailure { last = it as? Exception ?: Exception(it) }.getOrNull()
+
+                // A JSON-looking body that fails to parse is the host's problem
+                // too; try the next one before giving up.
+                if (!body.isNullOrBlank()) return@withContext body
             }
+            throw last ?: ApiException(0, "No Audius host reachable")
         }
 
     /** Trending tracks, optionally narrowed to a genre. */
@@ -81,6 +100,12 @@ class AudiusApi(
         val body = getJson("/v1/tracks/search", mapOf("query" to query, "limit" to limit.toString()))
         json.decodeFromString<AudiusList<AudiusTrackDto>>(body).data.orEmpty().mapNotNull { it.toTrack() }
     }.onFailure { Log.w(TAG, "search failed", it) }.getOrDefault(emptyList())
+
+    /** Throwing round trip for the in-app connection check. */
+    suspend fun probe(): Int =
+        json.decodeFromString<AudiusList<AudiusTrackDto>>(
+            getJson("/v1/tracks/trending", mapOf("limit" to "3"))
+        ).data.orEmpty().size
 
     /** A fresh, signed stream URL — they expire, so never cache one for long. */
     suspend fun streamUrl(trackId: String): String? = runCatching {
@@ -118,6 +143,16 @@ class AudiusApi(
         private const val TAG = "AudiusApi"
         private const val APP_NAME = "JSKMusic"
         const val DEFAULT_BASE = "https://api.audius.co"
+
+        private const val USER_AGENT = "JSKMusic/1.0 (Android; +https://github.com/jagat764/JSK-Music-App)"
+
+        /** Tried in order; the first host that answers wins. */
+        private val HOSTS = listOf(
+            "https://api.audius.co",
+            "https://discoveryprovider.audius.co",
+            "https://discoveryprovider2.audius.co",
+            "https://discoveryprovider3.audius.co"
+        )
 
         /** Genres Audius actually indexes, used for the browse grid. */
         val GENRES = listOf(
