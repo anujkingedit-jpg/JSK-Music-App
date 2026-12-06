@@ -145,9 +145,11 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             return
         }
 
-        val output = replaceOutputBuffer(size)
+        // Write into `output` itself. Writing through a duplicate() left this
+        // buffer's position at 0, so flip() truncated the result to zero bytes —
+        // the processor "succeeded" and the sink received silence.
+        val output = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
         val source = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
-        val dest = output.duplicate().order(ByteOrder.nativeOrder())
 
         val angleStep = (2.0 * PI) / (sampleRate.toDouble() * orbitSeconds.coerceAtLeast(1f))
         // A few milliseconds of Haas delay, scaled by intensity.
@@ -193,8 +195,8 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             val outL = softClip(left * (1f - wet) + wetL * wet)
             val outR = softClip(right * (1f - wet) + wetR * wet)
 
-            dest.putShort(toPcm16(outL))
-            dest.putShort(toPcm16(if (isMono) (outL + outR) * 0.5f else outR))
+            output.putShort(toPcm16(outL))
+            output.putShort(toPcm16(if (isMono) (outL + outR) * 0.5f else outR))
 
             lfoPhase += angleStep
             if (lfoPhase >= 2.0 * PI) lfoPhase -= 2.0 * PI
@@ -203,7 +205,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         // Any trailing bytes (a partial frame from the decoder) are passed
         // through rather than dropped, so the byte count always matches.
         if (output.position() < size) {
-            dest.put(source)
+            output.put(source)
         }
 
         inputBuffer.position(inputBuffer.limit())

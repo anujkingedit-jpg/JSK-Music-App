@@ -53,7 +53,7 @@ class SpatialBypassTest {
     }
 
     @Test
-    fun inactiveProcessorCopiesAudioExactly() {
+    fun inactiveProcessorReportsNoOutput() {
         val processor = SpatialAudioProcessor()
         // Default intensity is 0 => effect off.
         assertFalse(processor.isActive())
@@ -65,12 +65,33 @@ class SpatialBypassTest {
             configureResult
         )
 
+        // Media3 skips inactive processors completely. If it ever does call one,
+        // the call must be harmless and must not stall the sink.
         val input = pcmBuffer(frames = 512, channels = 2)
-        val expected = bytesOf(input)
+        assertTrue(
+            "queueing into an inactive processor must not throw",
+            runCatching { processor.queueInput(input) }.isSuccess
+        )
+        assertEquals(0, processor.output.remaining())
+    }
 
-        // Media3 would skip an inactive processor, but if it ever is called it
-        // must be harmless. That is the guarantee that was missing before.
-        assertTrue("no-op must not throw", runCatching { processor.queueInput(input) }.isSuccess)
+    @Test
+    fun activeProcessorPreservesEveryByte() {
+        // The bug that broke playback: the 8D path wrote into a duplicate buffer,
+        // so flip() truncated the output to zero and nothing was ever heard.
+        val processor = SpatialAudioProcessor()
+        processor.intensity = 1f
+        processor.configure(format(2))
+
+        val input = pcmBuffer(frames = 512, channels = 2)
+        val bytesIn = input.remaining()
+        processor.queueInput(input)
+
+        assertEquals(
+            "every input byte must come back out, or playback stalls or goes silent",
+            bytesIn,
+            processor.output.remaining()
+        )
     }
 
     @Test
