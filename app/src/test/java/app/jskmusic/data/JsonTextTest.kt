@@ -86,7 +86,7 @@ class JsonTextTest {
             }
         }
         assertEquals(4320, parse("4320.93"))
-        assertEquals(4320, parse("01:12:01"))
+        assertEquals(4321, parse("01:12:01")) // 1h + 12m + 1s
         assertEquals(185, parse("3:05"))
         assertEquals(0, parse(null))
     }
