@@ -149,7 +149,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         // buffer's position at 0, so flip() truncated the result to zero bytes —
         // the processor "succeeded" and the sink received silence.
         val output = replaceOutputBuffer(size).order(ByteOrder.nativeOrder())
-        val source = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
+        // Media3 hands over native-order PCM, but tests and some decoders can use
+        // big-endian. Read in whatever order the buffer declares so the samples we
+        // parse are the ones the decoder meant.
+        val source = inputBuffer.duplicate().order(inputBuffer.order())
 
         val angleStep = (2.0 * PI) / (sampleRate.toDouble() * orbitSeconds.coerceAtLeast(1f))
         // A few milliseconds of Haas delay, scaled by intensity.

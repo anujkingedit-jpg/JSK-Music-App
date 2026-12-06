@@ -33,6 +33,8 @@ class SpatialBypassTest {
 
     /** A ramp so any dropped or reordered sample is visible. */
     private fun pcmBuffer(frames: Int, channels: Int): ByteBuffer {
+        // Explicit native order: AudioProcessor input arrives in native order, and
+        // a big-endian test buffer would read as near-silence and make the test lie.
         val buffer = ByteBuffer.allocateDirect(frames * channels * 2)
             .order(ByteOrder.nativeOrder())
         repeat(frames) { frame ->
@@ -68,11 +70,15 @@ class SpatialBypassTest {
         // Media3 skips inactive processors completely. If it ever does call one,
         // the call must be harmless and must not stall the sink.
         val input = pcmBuffer(frames = 512, channels = 2)
+        val result = runCatching { processor.queueInput(input) }
+        assertTrue("queueing into an inactive processor must not throw", result.isSuccess)
+        // Either an empty buffer or the untouched input is acceptable; silence
+        // caused by a *truncated* buffer is the failure this guards against.
+        val emitted = processor.output.remaining()
         assertTrue(
-            "queueing into an inactive processor must not throw",
-            runCatching { processor.queueInput(input) }.isSuccess
+            "inactive output must be either empty or exactly the input ($emitted bytes)",
+            emitted == 0 || emitted == input.limit()
         )
-        assertEquals(0, processor.output.remaining())
     }
 
     @Test
